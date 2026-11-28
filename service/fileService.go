@@ -10,7 +10,6 @@ import (
 	"io/ioutil"
 	"mime"
 	"net/http"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,25 +18,45 @@ import (
 	"time"
 
 	"github.com/akhilrex/podgrab/db"
-	"github.com/akhilrex/podgrab/internal/sanitize"
-	stringy "github.com/gobeam/stringy"
 )
 
-func Download(link string, episodeTitle string, podcastName string, prefix string) (string, error) {
+func Download(link, episodeTitle, podcastName, podcastID, itemID, prefix string) (string, error) {
 	if link == "" {
 		return "", errors.New("Download path empty")
 	}
-	fileName := getFileName(link, episodeTitle, ".mp3")
-	if prefix != "" {
-		fileName = fmt.Sprintf("%s-%s", prefix, fileName)
+	ext := linkExtension(link, ".mp3")
+	folder := createDataFolderIfNotExists(podcastName, podcastID)
+	siblings, err := siblingPlainFileNames(podcastID, itemID, ext)
+	if err != nil {
+		return "", err
 	}
-	folder := createDataFolderIfNotExists(podcastName)
+	fileName := episodeFileName(episodeTitle, itemID, prefix, ext, siblings)
 	return downloadToFile(link, path.Join(folder, fileName), true)
 }
 
-func GetPodcastLocalImagePath(link string, podcastName string) string {
-	fileName := getFileName(link, "folder", ".jpg")
-	folder := createDataFolderIfNotExists(podcastName)
+func siblingPlainFileNames(podcastID, itemID, ext string) ([]string, error) {
+	if podcastID == "" {
+		return nil, nil
+	}
+	var items []db.PodcastItem
+	if err := db.GetAllPodcastItemsByPodcastId(podcastID, &items); err != nil {
+		return nil, err
+	}
+	setting := db.GetOrCreateSetting()
+	names := make([]string, 0, len(items))
+	for i := range items {
+		other := &items[i]
+		if other.ID == itemID {
+			continue
+		}
+		names = append(names, plainEpisodeFileName(other.Title, other.ID, GetPodcastPrefix(other, setting), linkExtension(other.FileURL, ext)))
+	}
+	return names, nil
+}
+
+func GetPodcastLocalImagePath(link, podcastName, podcastID string) string {
+	fileName := getFileName(link, "folder", "", ".jpg")
+	folder := createDataFolderIfNotExists(podcastName, podcastID)
 
 	finalPath := path.Join(folder, fileName)
 	return finalPath
@@ -45,7 +64,7 @@ func GetPodcastLocalImagePath(link string, podcastName string) string {
 
 func CreateNfoFile(podcast *db.Podcast) error {
 	fileName := "album.nfo"
-	folder := createDataFolderIfNotExists(podcast.Title)
+	folder := createDataFolderIfNotExists(podcast.Title, podcast.ID)
 
 	finalPath := path.Join(folder, fileName)
 
@@ -69,21 +88,21 @@ func CreateNfoFile(podcast *db.Podcast) error {
 	return ioutil.WriteFile(finalPath, []byte(toPersist), 0644)
 }
 
-func DownloadPodcastCoverImage(link string, podcastName string) (string, error) {
+func DownloadPodcastCoverImage(link, podcastName, podcastID string) (string, error) {
 	if link == "" {
 		return "", errors.New("Download path empty")
 	}
-	fileName := getFileName(link, "folder", ".jpg")
-	folder := createDataFolderIfNotExists(podcastName)
+	fileName := getFileName(link, "folder", "", ".jpg")
+	folder := createDataFolderIfNotExists(podcastName, podcastID)
 	return downloadToFile(link, path.Join(folder, fileName), false)
 }
 
-func DownloadImage(link string, episodeId string, podcastName string) (string, error) {
+func DownloadImage(link, episodeId, podcastName, podcastID string) (string, error) {
 	if link == "" {
 		return "", errors.New("Download path empty")
 	}
-	fileName := getFileName(link, episodeId, ".jpg")
-	folder := createDataFolderIfNotExists(podcastName)
+	fileName := getFileName(link, episodeId, episodeId, ".jpg")
+	folder := createDataFolderIfNotExists(podcastName, podcastID)
 	imageFolder := createFolder("images", folder)
 	return downloadToFile(link, path.Join(imageFolder, fileName), false)
 }
@@ -360,9 +379,15 @@ func getRequest(url string) (*http.Request, error) {
 }
 
 func createFolder(folder string, parent string) string {
-	folder = cleanFileName(folder)
-	//str := stringy.New(folder)
-	folderPath := path.Join(parent, folder)
+	name := sanitizeComponent(folder)
+	if !usableComponent(name) {
+		name = "folder"
+	}
+	return mkdirComponent(name, parent)
+}
+
+func mkdirComponent(name, parent string) string {
+	folderPath := path.Join(parent, name)
 	if _, err := os.Stat(folderPath); os.IsNotExist(err) {
 		os.MkdirAll(folderPath, 0777)
 		changeOwnership(folderPath)
@@ -370,46 +395,19 @@ func createFolder(folder string, parent string) string {
 	return folderPath
 }
 
-func createDataFolderIfNotExists(folder string) string {
-	dataPath := os.Getenv("DATA")
-	return createFolder(folder, dataPath)
+func createDataFolderIfNotExists(title, podcastID string) string {
+	return mkdirComponent(showDirectoryName(title, podcastID), os.Getenv("DATA"))
 }
 
-// podcastDirectory is the show folder downloads use: DATA plus the sanitized title.
-func podcastDirectory(title string) string {
-	return path.Join(os.Getenv("DATA"), cleanFileName(title))
+// podcastDirectory is the show folder downloads use: DATA plus one sanitized component.
+func podcastDirectory(title, podcastID string) string {
+	return path.Join(os.Getenv("DATA"), showDirectoryName(title, podcastID))
 }
 func createConfigFolderIfNotExists(folder string) string {
 	dataPath := os.Getenv("CONFIG")
 	return createFolder(folder, dataPath)
 }
 
-func deletePodcastFolder(folder string) error {
-	return os.RemoveAll(podcastDirectory(folder))
-}
-
-func getFileName(link string, title string, defaultExtension string) string {
-	fileUrl, err := url.Parse(link)
-	checkError(err)
-
-	parsed := fileUrl.Path
-	ext := filepath.Ext(parsed)
-
-	if len(ext) == 0 {
-		ext = defaultExtension
-	}
-	//str := stringy.New(title)
-	str := stringy.New(cleanFileName(title))
-	return str.KebabCase().Get() + ext
-
-}
-
-func cleanFileName(original string) string {
-	return sanitize.Name(original)
-}
-
-func checkError(err error) {
-	if err != nil {
-		panic(err)
-	}
+func deletePodcastFolder(podcastID, title string) error {
+	return os.RemoveAll(podcastDirectory(title, podcastID))
 }

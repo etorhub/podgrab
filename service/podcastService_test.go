@@ -168,7 +168,7 @@ func createShow(t *testing.T, title string, audioName string, imageName string) 
 		t.Fatal(err)
 	}
 
-	dir := podcastDirectory(title)
+	dir := podcastDirectory(title, podcast.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

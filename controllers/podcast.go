@@ -264,7 +264,7 @@ func GetPodcastImageById(c *gin.Context) {
 
 		err := db.GetPodcastById(searchByIdQuery.Id, &podcast)
 		if err == nil {
-			localPath := service.GetPodcastLocalImagePath(podcast.Image, podcast.Title)
+			localPath := service.GetPodcastLocalImagePath(podcast.Image, podcast.Title, podcast.ID)
 			if _, err = os.Stat(localPath); os.IsNotExist(err) {
 				c.Redirect(302, podcast.Image)
 			} else {

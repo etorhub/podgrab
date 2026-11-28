@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/akhilrex/podgrab/db"
 )
@@ -35,20 +36,20 @@ func setupServiceTest(t *testing.T) {
 }
 
 func episodeFilePath(link, title, podcast, prefix string) string {
-	fileName := getFileName(link, title, ".mp3")
+	fileName := getFileName(link, title, "", ".mp3")
 	if prefix != "" {
 		fileName = prefix + "-" + fileName
 	}
-	return path.Join(createDataFolderIfNotExists(podcast), fileName)
+	return path.Join(createDataFolderIfNotExists(podcast, ""), fileName)
 }
 
 func coverFilePath(link, podcast string) string {
-	return path.Join(createDataFolderIfNotExists(podcast), getFileName(link, "folder", ".jpg"))
+	return path.Join(createDataFolderIfNotExists(podcast, ""), getFileName(link, "folder", "", ".jpg"))
 }
 
 func episodeImagePath(link, episodeID, podcast string) string {
-	folder := createDataFolderIfNotExists(podcast)
-	return path.Join(createFolder("images", folder), getFileName(link, episodeID, ".jpg"))
+	folder := createDataFolderIfNotExists(podcast, "")
+	return path.Join(createFolder("images", folder), getFileName(link, episodeID, episodeID, ".jpg"))
 }
 
 func assertNoTempDownloads(t *testing.T) {
@@ -109,7 +110,7 @@ func TestDownloadEpisodeResponses(t *testing.T) {
 
 			link := srv.URL + "/episode.mp3"
 			dest := episodeFilePath(link, tc.name, "Show "+tc.name, "")
-			got, err := Download(link, tc.name, "Show "+tc.name, "")
+			got, err := Download(link, tc.name, "Show "+tc.name, "", "", "")
 			if tc.wantOK {
 				if err != nil {
 					t.Fatal(err)
@@ -155,7 +156,7 @@ func TestDownloadAcceptsMissingContentType(t *testing.T) {
 	t.Cleanup(func() { httpClient = original })
 
 	link := srv.URL + "/episode.mp3"
-	got, err := Download(link, "Episode", "Show", "")
+	got, err := Download(link, "Episode", "Show", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +202,7 @@ func TestDownloadReplacesZeroByteFile(t *testing.T) {
 	if err := os.WriteFile(dest, nil, 0644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Download(link, "Episode", "Show", "")
+	got, err := Download(link, "Episode", "Show", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +233,7 @@ func TestDownloadKeepsExistingFile(t *testing.T) {
 	if err := os.WriteFile(dest, []byte("already-there"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Download(link, "Episode", "Show", "")
+	got, err := Download(link, "Episode", "Show", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +271,7 @@ func TestDownloadFollowsRedirectToFinalResponse(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	got, err := Download(srv.URL+"/go.mp3", "Redirected", "Show", "")
+	got, err := Download(srv.URL+"/go.mp3", "Redirected", "Show", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +284,7 @@ func TestDownloadFollowsRedirectToFinalResponse(t *testing.T) {
 	}
 
 	gone := episodeFilePath(srv.URL+"/gone.mp3", "Missing", "Show", "")
-	if _, err := Download(srv.URL+"/gone.mp3", "Missing", "Show", ""); err == nil {
+	if _, err := Download(srv.URL+"/gone.mp3", "Missing", "Show", "", "", ""); err == nil {
 		t.Fatal("expected redirect to 404 to fail")
 	}
 	assertAbsent(t, gone)
@@ -313,7 +314,7 @@ func TestDownloadUsesInjectableClient(t *testing.T) {
 	t.Cleanup(func() { httpClient = original })
 
 	dest := episodeFilePath(srv.URL+"/start.mp3", "Episode", "Show", "")
-	if _, err := Download(srv.URL+"/start.mp3", "Episode", "Show", ""); err == nil {
+	if _, err := Download(srv.URL+"/start.mp3", "Episode", "Show", "", "", ""); err == nil {
 		t.Fatal("expected the injected client to stop on the redirect")
 	}
 	assertAbsent(t, dest)
@@ -350,10 +351,10 @@ func TestImageDownloadRejectsFailedResponses(t *testing.T) {
 			var dest string
 			if strings.HasPrefix(tc.name, "cover") {
 				dest = coverFilePath(srv.URL+"/folder.jpg", tc.name)
-				got, err = DownloadPodcastCoverImage(srv.URL+"/folder.jpg", tc.name)
+				got, err = DownloadPodcastCoverImage(srv.URL+"/folder.jpg", tc.name, "")
 			} else {
 				dest = episodeImagePath(srv.URL+"/image.jpg", "episode-1", tc.name)
-				got, err = DownloadImage(srv.URL+"/image.jpg", "episode-1", tc.name)
+				got, err = DownloadImage(srv.URL+"/image.jpg", "episode-1", tc.name, "")
 			}
 			if tc.wantOK {
 				if err != nil {
@@ -376,5 +377,104 @@ func TestImageDownloadRejectsFailedResponses(t *testing.T) {
 			}
 			assertNoTempDownloads(t)
 		})
+	}
+}
+
+func TestLongTitleDownloadsUnderTruncatedName(t *testing.T) {
+	setupServiceTest(t)
+	const body = "long-audio"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+
+	title := strings.Repeat("a", 300)
+	item := addEpisode(t, "Long Show", title, srv.URL+"/episode.mp3", db.NotDownloaded, "")
+	if err := DownloadMissingEpisodes(); err != nil {
+		t.Fatal(err)
+	}
+	item = mustItem(t, item.ID)
+	if item.DownloadStatus != db.Downloaded {
+		t.Fatalf("status=%d", item.DownloadStatus)
+	}
+	base := path.Base(item.DownloadPath)
+	if len(base) > maxComponentBytes || !utf8.ValidString(base) {
+		t.Fatalf("name %q len=%d", base, len(base))
+	}
+	want := plainEpisodeFileName(title, item.ID, "", ".mp3")
+	if base != want {
+		t.Fatalf("name = %q, want %q", base, want)
+	}
+	data, err := os.ReadFile(item.DownloadPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != body {
+		t.Fatalf("body = %q", data)
+	}
+}
+
+func TestCollidingLongTitlesDownloadDifferentFiles(t *testing.T) {
+	setupServiceTest(t)
+	const body = "shared-stem"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+
+	podcast := db.Podcast{Title: "Long Show", URL: "https://example.com/long"}
+	if err := db.CreatePodcast(&podcast); err != nil {
+		t.Fatal(err)
+	}
+	stem := strings.Repeat("a", 300)
+	var items [2]db.PodcastItem
+	for i, extra := range []string{"one", "two"} {
+		items[i] = db.PodcastItem{
+			PodcastID:      podcast.ID,
+			Title:          stem + extra,
+			FileURL:        srv.URL + "/episode.mp3",
+			GUID:           extra,
+			DownloadStatus: db.NotDownloaded,
+		}
+		if err := db.CreatePodcastItem(&items[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := DownloadMissingEpisodes(); err != nil {
+		t.Fatal(err)
+	}
+
+	seen := map[string]bool{}
+	plain := plainEpisodeFileName(items[0].Title, items[0].ID, "", ".mp3")
+	for _, item := range items {
+		got := mustItem(t, item.ID)
+		if got.DownloadStatus != db.Downloaded {
+			t.Fatalf("status=%d title=%q", got.DownloadStatus, item.Title)
+		}
+		base := path.Base(got.DownloadPath)
+		if len(base) > maxComponentBytes || !utf8.ValidString(base) {
+			t.Fatalf("name %q len=%d", base, len(base))
+		}
+		if base == plain {
+			t.Fatalf("collision kept the plain name %q", base)
+		}
+		if seen[base] {
+			t.Fatalf("duplicate name %q", base)
+		}
+		seen[base] = true
+		data, err := os.ReadFile(got.DownloadPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != body {
+			t.Fatalf("body = %q", data)
+		}
+		show := path.Base(path.Dir(got.DownloadPath))
+		if strings.ContainsAny(show, `/\`) || strings.ContainsAny(base, `/\`) {
+			t.Fatalf("path escaped: %s", got.DownloadPath)
+		}
 	}
 }
