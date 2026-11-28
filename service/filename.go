@@ -131,12 +131,6 @@ func kebabCase(name string) string {
 	return got
 }
 
-func fileExtension(link, defaultExtension string) string {
-	fileURL, err := url.Parse(link)
-	checkError(err)
-	return extensionOf(fileURL.Path, defaultExtension)
-}
-
 func linkExtension(link, defaultExtension string) string {
 	fileURL, err := url.Parse(link)
 	if err != nil {
@@ -154,7 +148,7 @@ func extensionOf(urlPath, defaultExtension string) string {
 }
 
 func getFileName(link, title, itemID, defaultExtension string) string {
-	return episodeStem(title, itemID) + fileExtension(link, defaultExtension)
+	return episodeStem(title, itemID) + linkExtension(link, defaultExtension)
 }
 
 // truncateRunes cuts s to at most maxBytes without splitting a rune.

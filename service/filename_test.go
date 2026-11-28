@@ -191,6 +191,13 @@ func TestSharedPlainNamesGetStableSuffixes(t *testing.T) {
 	}
 }
 
+func TestMalformedEpisodeURLUsesDefaultExtension(t *testing.T) {
+	got := getFileName("://not a url", "Episode", "item", ".mp3")
+	if got != "Episode.mp3" {
+		t.Fatalf("name = %q", got)
+	}
+}
+
 func TestDuplicateTitlesGetDifferentSuffixes(t *testing.T) {
 	plain := plainEpisodeFileName("Hello", "item-1", "", ".mp3")
 	other := plainEpisodeFileName("Hello", "item-2", "", ".mp3")

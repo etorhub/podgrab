@@ -24,7 +24,7 @@ func Download(link, episodeTitle, podcastName, podcastID, itemID, prefix string)
 	if link == "" {
 		return "", errors.New("Download path empty")
 	}
-	ext := fileExtension(link, ".mp3")
+	ext := linkExtension(link, ".mp3")
 	folder := createDataFolderIfNotExists(podcastName, podcastID)
 	siblings, err := siblingPlainFileNames(podcastID, itemID, ext)
 	if err != nil {
@@ -410,10 +410,4 @@ func createConfigFolderIfNotExists(folder string) string {
 
 func deletePodcastFolder(podcastID, title string) error {
 	return os.RemoveAll(podcastDirectory(title, podcastID))
-}
-
-func checkError(err error) {
-	if err != nil {
-		panic(err)
-	}
 }
