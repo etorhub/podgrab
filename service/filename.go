@@ -16,8 +16,6 @@ const (
 	fallbackShowName    = "podcast"
 	fallbackEpisodeName = "episode"
 	maxComponentBytes   = 255
-	// nameSuffixBytes is "-" plus the first 8 hex characters of a SHA-256.
-	nameSuffixBytes = 9
 )
 
 // sanitizeComponent makes one file or directory name safe on Linux and Windows.
@@ -217,21 +215,20 @@ func episodeFileName(title, itemID, prefix, ext string, siblingPlain []string, p
 	return plain
 }
 
+func episodeNameSuffix(title, itemID string) string {
+	// The item id is mixed in so two episodes with the same title do not share a file.
+	sum := sha256.Sum256([]byte(title + "\x00" + itemID))
+	return hex.EncodeToString(sum[:])[:8]
+}
+
 func suffixedEpisodeFileName(title, itemID, prefix, ext string) string {
-	sum := sha256.Sum256([]byte(title))
-	suffix := hex.EncodeToString(sum[:])[:8]
-	head := prefixPart(prefix)
-	stem := episodeStem(title, itemID)
-	budget := maxComponentBytes - len(head) - len(ext) - nameSuffixBytes
-	if budget < 1 {
-		return truncateRunes(head+suffix+ext, maxComponentBytes)
+	suffix := episodeNameSuffix(title, itemID)
+	tail := "-" + suffix + ext
+	if len(tail) > maxComponentBytes {
+		return truncateRunes(suffix+ext, maxComponentBytes)
 	}
-	stem = truncateRunes(stem, budget)
-	body := suffix
-	if stem != "" {
-		body = stem + "-" + suffix
-	}
-	return head + body + ext
+	body := truncateRunes(prefixPart(prefix)+episodeStem(title, itemID), maxComponentBytes-len(tail))
+	return body + tail
 }
 
 func containsString(values []string, want string) bool {

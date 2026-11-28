@@ -190,3 +190,32 @@ func TestSharedPlainNamesGetStableSuffixes(t *testing.T) {
 		t.Fatalf("sanitized collision = %q %q", helloQ, helloE)
 	}
 }
+
+func TestDuplicateTitlesGetDifferentSuffixes(t *testing.T) {
+	plain := plainEpisodeFileName("Hello", "item-1", "", ".mp3")
+	other := plainEpisodeFileName("Hello", "item-2", "", ".mp3")
+	if plain != other {
+		t.Fatalf("same title did not share a plain name: %q vs %q", plain, other)
+	}
+	first := episodeFileName("Hello", "item-1", "", ".mp3", []string{other}, false, "")
+	second := episodeFileName("Hello", "item-2", "", ".mp3", []string{plain}, false, "")
+	if first == second || first == plain || second == plain {
+		t.Fatalf("names = %q %q plain %q", first, second, plain)
+	}
+	if len(first) > maxComponentBytes || len(second) > maxComponentBytes {
+		t.Fatalf("lens %d %d", len(first), len(second))
+	}
+
+	prefix := strings.Repeat("p", 250)
+	longFirst := episodeFileName("Hello", "item-1", prefix, ".mp3", []string{plainEpisodeFileName("Hello", "item-2", prefix, ".mp3")}, false, "")
+	longSecond := episodeFileName("Hello", "item-2", prefix, ".mp3", []string{plainEpisodeFileName("Hello", "item-1", prefix, ".mp3")}, false, "")
+	if longFirst == longSecond || len(longFirst) > maxComponentBytes || len(longSecond) > maxComponentBytes {
+		t.Fatalf("long prefix names = %q %q", longFirst, longSecond)
+	}
+	if !strings.HasSuffix(longFirst, ".mp3") || !strings.HasSuffix(longSecond, ".mp3") {
+		t.Fatalf("extension dropped: %q %q", longFirst, longSecond)
+	}
+	if !utf8.ValidString(longFirst) || !utf8.ValidString(longSecond) {
+		t.Fatal("invalid UTF-8")
+	}
+}
