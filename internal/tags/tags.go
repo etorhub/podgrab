@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // Episode is the tag set written onto one audio file.
@@ -75,10 +76,30 @@ func rewrite(path string, mutate func(tmp string) error) error {
 	if err := os.Chmod(tmpName, 0644); err != nil {
 		return err
 	}
+	// The temp file is owned by this process. Put the original owner back
+	// before the rename, so a PUID/PGID download is not replaced by root.
+	if err := preserveOwner(tmpName, path); err != nil {
+		return err
+	}
 	if err := os.Rename(tmpName, path); err != nil {
 		return err
 	}
 	done = true
+	return nil
+}
+
+func preserveOwner(dst, src string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return nil
+	}
+	if err := os.Chown(dst, int(stat.Uid), int(stat.Gid)); err != nil {
+		return fmt.Errorf("keep owner of %s: %w", src, err)
+	}
 	return nil
 }
 

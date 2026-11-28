@@ -4,7 +4,7 @@ import (
 	"time"
 )
 
-//Podcast is
+// Podcast is
 type Podcast struct {
 	Base
 	Title string
@@ -34,7 +34,7 @@ type Podcast struct {
 	IsPaused bool `gorm:"default:false"`
 }
 
-//PodcastItem is
+// PodcastItem is
 type PodcastItem struct {
 	Base
 	PodcastID string
@@ -99,7 +99,7 @@ type Migration struct {
 type JobLock struct {
 	Base
 	Date     time.Time
-	Name     string
+	Name     string `gorm:"uniqueIndex"`
 	Duration int
 }
 

@@ -351,6 +351,63 @@ func Lock(name string, duration int) {
 		DB.Save(&jobLock)
 	}
 }
+
+// TryLock records the lock when that name is free.
+// The update matches only an unlocked row, and SQLite applies it under its write lock,
+// so two callers cannot both take the same name. A missing row is inserted;
+// the unique name rejects the loser of that insert.
+func TryLock(name string, duration int) (bool, error) {
+	var last error
+	for attempt := 0; attempt < 5; attempt++ {
+		ok, err := tryLock(name, duration)
+		if err == nil || !isDatabaseBusy(err) {
+			return ok, err
+		}
+		last = err
+		time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
+	}
+	return false, last
+}
+
+func tryLock(name string, duration int) (bool, error) {
+	now := time.Now()
+	// An unlocked row stores a zero time, which SQLite keeps as NULL or year 0001.
+	result := DB.Model(&JobLock{}).
+		Where("name = ? AND (date IS NULL OR date < ?)", name, "1970-01-01 00:00:00").
+		Updates(map[string]interface{}{
+			"date":     now,
+			"duration": duration,
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected > 0 {
+		return true, nil
+	}
+	var count int64
+	if err := DB.Model(&JobLock{}).Where("name = ?", name).Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return false, nil
+	}
+	err := DB.Create(&JobLock{Name: name, Duration: duration, Date: now}).Error
+	if isUniqueViolation(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func isUniqueViolation(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+}
+
+func isDatabaseBusy(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "database is locked")
+}
 func Unlock(name string) {
 	jobLock := GetLock(name)
 	if jobLock == nil {

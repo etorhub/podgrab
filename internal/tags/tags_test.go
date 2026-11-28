@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"testing"
 
 	"github.com/Eyevinn/mp4ff/mp4"
@@ -64,6 +65,38 @@ func TestWriteMP3Tags(t *testing.T) {
 	}
 	if second.picture != nil {
 		t.Fatalf("picture = %d bytes", len(second.picture))
+	}
+
+	episode.Track = 9
+	if err := tags.Write(path, episode); err != nil {
+		t.Fatal(err)
+	}
+	assertSingleTextFrame(t, path, "TRCK", "9")
+	assertSingleTextFrame(t, path, "TPE2", episode.AlbumArtist)
+}
+
+func TestWriteKeepsFileOwner(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("chown requires root")
+	}
+	path := filepath.Join(t.TempDir(), "episode.mp3")
+	if err := os.WriteFile(path, []byte("audio-bytes"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	const uid, gid = 65534, 65534
+	if err := os.Chown(path, uid, gid); err != nil {
+		t.Fatal(err)
+	}
+	if err := tags.Write(path, showEpisode("Title", "2024-03-15", 1, nil)); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat := info.Sys().(*syscall.Stat_t)
+	if stat.Uid != uid || stat.Gid != gid {
+		t.Fatalf("owner = %d:%d", stat.Uid, stat.Gid)
 	}
 }
 
@@ -279,6 +312,23 @@ func readMP3(t *testing.T, path string) readTag {
 		got.comment = frames[0].(id3v2.CommentFrame).Text
 	}
 	return got
+}
+
+func assertSingleTextFrame(t *testing.T, path, id, text string) {
+	t.Helper()
+	tag, err := id3v2.Open(path, id3v2.Options{Parse: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tag.Close()
+	frames := tag.GetFrames(id)
+	if len(frames) != 1 {
+		t.Fatalf("%s frames = %d", id, len(frames))
+	}
+	got, ok := frames[0].(id3v2.TextFrame)
+	if !ok || got.Text != text {
+		t.Fatalf("%s = %#v", id, frames[0])
+	}
 }
 
 func readMP4(t *testing.T, path string) readTag {

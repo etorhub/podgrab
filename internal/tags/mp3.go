@@ -19,6 +19,7 @@ func writeMP3(path string, episode Episode) error {
 	tag.SetTitle(episode.Title)
 	tag.SetAlbum(episode.Album)
 	tag.SetArtist(episode.Artist)
+	tag.DeleteFrames("TPE2")
 	tag.AddTextFrame("TPE2", tag.DefaultEncoding(), episode.AlbumArtist)
 	tag.SetGenre(episode.Genre)
 	if episode.Date != "" {
@@ -29,6 +30,7 @@ func writeMP3(path string, episode Episode) error {
 		tag.SetYear(episode.Date)
 	}
 	if episode.Track > 0 {
+		tag.DeleteFrames("TRCK")
 		tag.AddTextFrame("TRCK", tag.DefaultEncoding(), strconv.Itoa(episode.Track))
 	}
 	if mime, ok := pictureMIME(episode.Picture); ok {

@@ -570,10 +570,13 @@ var ErrRetagBusy = errors.New("a download is already running")
 // It returns ErrRetagBusy when the download job is locked, and otherwise returns
 // before the library has been tagged.
 func StartRetagDownloadedEpisodes() error {
-	if db.GetLock(downloadMissingEpisodesJob).IsLocked() {
+	ok, err := db.TryLock(downloadMissingEpisodesJob, 120)
+	if err != nil {
+		return err
+	}
+	if !ok {
 		return ErrRetagBusy
 	}
-	db.Lock(downloadMissingEpisodesJob, 120)
 	go func() {
 		defer db.Unlock(downloadMissingEpisodesJob)
 		retagDownloadedEpisodes()
@@ -606,12 +609,15 @@ func downloadEpisodeFile(item *db.PodcastItem, prefix string) (string, error) {
 }
 
 func DownloadMissingEpisodes() error {
-	lock := db.GetLock(downloadMissingEpisodesJob)
-	if lock.IsLocked() {
+	ok, err := db.TryLock(downloadMissingEpisodesJob, 120)
+	if err != nil {
+		return err
+	}
+	if !ok {
 		fmt.Println(downloadMissingEpisodesJob + " is locked")
 		return nil
 	}
-	db.Lock(downloadMissingEpisodesJob, 120)
+	defer db.Unlock(downloadMissingEpisodesJob)
 	setting := db.GetOrCreateSetting()
 
 	data, err := db.GetAllPodcastItemsToBeDownloaded()
@@ -643,7 +649,6 @@ func DownloadMissingEpisodes() error {
 		}
 	}
 	wg.Wait()
-	db.Unlock(downloadMissingEpisodesJob)
 	return nil
 }
 func CheckMissingFiles() error {
