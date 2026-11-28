@@ -11,7 +11,7 @@ func TestTryLockAllowsOneHolder(t *testing.T) {
 	setupDBTest(t)
 
 	Lock("DownloadMissingEpisodes", 120)
-	ok, err := TryLock("DownloadMissingEpisodes", 120)
+	_, ok, err := TryLock("DownloadMissingEpisodes", 120)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,11 +23,11 @@ func TestTryLockAllowsOneHolder(t *testing.T) {
 	if GetLock("DownloadMissingEpisodes").IsLocked() {
 		t.Fatal("unlock left the job locked")
 	}
-	ok, err = TryLock("DownloadMissingEpisodes", 120)
+	_, ok, err = TryLock("DownloadMissingEpisodes", 120)
 	if err != nil || !ok {
 		t.Fatalf("relock ok=%v err=%v", ok, err)
 	}
-	ok, err = TryLock("DownloadMissingEpisodes", 120)
+	_, ok, err = TryLock("DownloadMissingEpisodes", 120)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestTryLockHasOneWinner(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			ok, err := TryLock("race", 120)
+			_, ok, err := TryLock("race", 120)
 			if err != nil {
 				t.Error(err)
 				return
@@ -62,6 +62,31 @@ func TestTryLockHasOneWinner(t *testing.T) {
 	wg.Wait()
 	if wins.Load() != 1 {
 		t.Fatalf("wins = %d", wins.Load())
+	}
+}
+
+func TestExpiredLockCanBeTakenWithoutClearingTheNewHolder(t *testing.T) {
+	setupDBTest(t)
+	stale := JobLock{
+		Name:     "DownloadMissingEpisodes",
+		Date:     time.Now().Add(-3 * time.Hour),
+		Duration: 120,
+		Token:    "dead",
+	}
+	if err := DB.Create(&stale).Error; err != nil {
+		t.Fatal(err)
+	}
+	token, ok, err := TryLock("DownloadMissingEpisodes", 120)
+	if err != nil || !ok || token == "" || token == "dead" {
+		t.Fatalf("take expired lock token=%q ok=%v err=%v", token, ok, err)
+	}
+	UnlockToken("DownloadMissingEpisodes", "dead")
+	if !GetLock("DownloadMissingEpisodes").IsLocked() {
+		t.Fatal("the expired holder cleared the new lock")
+	}
+	UnlockToken("DownloadMissingEpisodes", token)
+	if GetLock("DownloadMissingEpisodes").IsLocked() {
+		t.Fatal("holder did not release the lock")
 	}
 }
 

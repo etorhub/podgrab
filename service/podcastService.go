@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -578,7 +579,7 @@ var ErrRetagBusy = errors.New("a download or retag is already running")
 // It returns ErrRetagBusy when the download job is locked, and otherwise returns
 // before the library has been tagged.
 func StartRetagDownloadedEpisodes() error {
-	ok, err := db.TryLock(downloadMissingEpisodesJob, 120)
+	token, ok, err := db.TryLock(downloadMissingEpisodesJob, 120)
 	if err != nil {
 		return err
 	}
@@ -586,24 +587,51 @@ func StartRetagDownloadedEpisodes() error {
 		return ErrRetagBusy
 	}
 	go func() {
-		defer db.Unlock(downloadMissingEpisodesJob)
-		retagDownloadedEpisodes()
+		defer db.UnlockToken(downloadMissingEpisodesJob, token)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go holdJobLock(ctx, cancel, token)
+		retagDownloadedEpisodes(ctx)
 	}()
 	return nil
 }
 
-func retagDownloadedEpisodes() {
+func retagDownloadedEpisodes(ctx context.Context) {
 	items, err := db.GetAllPodcastItemsAlreadyDownloaded()
 	if err != nil {
 		Logger.Errorw("Could not list episodes to tag", "error", err)
 		return
 	}
 	for i := range *items {
+		if ctx.Err() != nil {
+			Logger.Errorw("Stopped tagging because the download lock was lost")
+			return
+		}
 		item := &(*items)[i]
 		if strings.TrimSpace(item.DownloadPath) == "" {
 			continue
 		}
 		tagSavedEpisode(item, item.DownloadPath)
+	}
+}
+
+// holdJobLock refreshes the lease so a long run is not treated as a crashed job.
+// If the token no longer owns the lock, cancel stops the run that lost it.
+func holdJobLock(ctx context.Context, cancel context.CancelFunc, token string) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			ok, err := db.RenewLock(downloadMissingEpisodesJob, token, 120)
+			if err != nil || !ok {
+				Logger.Errorw("Lost the download lock")
+				cancel()
+				return
+			}
+		}
 	}
 }
 
@@ -617,15 +645,18 @@ func downloadEpisodeFile(item *db.PodcastItem, prefix string) (string, error) {
 }
 
 func DownloadMissingEpisodes() error {
-	ok, err := db.TryLock(downloadMissingEpisodesJob, 120)
+	token, ok, err := db.TryLock(downloadMissingEpisodesJob, 120)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		fmt.Println(downloadMissingEpisodesJob + " is locked")
+		fmt.Println(downloadMissingEpisodesJob + " skipped: a download or retag is already running")
 		return nil
 	}
-	defer db.Unlock(downloadMissingEpisodesJob)
+	defer db.UnlockToken(downloadMissingEpisodesJob, token)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go holdJobLock(ctx, cancel, token)
 	setting := db.GetOrCreateSetting()
 
 	data, err := db.GetAllPodcastItemsToBeDownloaded()
@@ -636,6 +667,9 @@ func DownloadMissingEpisodes() error {
 	}
 	var wg sync.WaitGroup
 	for index, item := range *data {
+		if ctx.Err() != nil {
+			break
+		}
 		wg.Add(1)
 		go func(item db.PodcastItem, setting db.Setting) {
 			defer wg.Done()

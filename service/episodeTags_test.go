@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/color"
@@ -158,7 +159,7 @@ func TestRetagDownloadedEpisodesDoesNotDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	retagDownloadedEpisodes()
+	retagDownloadedEpisodes(context.Background())
 
 	if hits != 0 {
 		t.Fatalf("downloads = %d", hits)

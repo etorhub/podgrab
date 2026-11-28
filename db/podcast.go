@@ -101,6 +101,8 @@ type JobLock struct {
 	Date     time.Time
 	Name     string `gorm:"uniqueIndex"`
 	Duration int
+	// Token identifies the run that holds the lock. Unlocking with another token does nothing.
+	Token string
 }
 
 type Tag struct {
