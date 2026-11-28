@@ -1,0 +1,47 @@
+package tags
+
+import (
+	"log"
+	"strconv"
+
+	"github.com/bogem/id3v2/v2"
+)
+
+func writeMP3(path string, episode Episode) error {
+	tag, err := id3v2.Open(path, id3v2.Options{Parse: true})
+	if err != nil {
+		return err
+	}
+	defer tag.Close()
+
+	// v2.4 stores the publication date in one TDRC frame.
+	tag.SetVersion(4)
+	tag.SetTitle(episode.Title)
+	tag.SetAlbum(episode.Album)
+	tag.SetArtist(episode.Artist)
+	tag.AddTextFrame("TPE2", tag.DefaultEncoding(), episode.AlbumArtist)
+	tag.SetGenre(episode.Genre)
+	if episode.Date != "" {
+		// A previous TYER is often the show's start year. Drop it so the episode date is the only one.
+		tag.DeleteFrames("TYER")
+		tag.DeleteFrames("TDAT")
+		tag.DeleteFrames("TIME")
+		tag.SetYear(episode.Date)
+	}
+	if episode.Track > 0 {
+		tag.AddTextFrame("TRCK", tag.DefaultEncoding(), strconv.Itoa(episode.Track))
+	}
+	if mime, ok := pictureMIME(episode.Picture); ok {
+		tag.DeleteFrames(tag.CommonID("Attached picture"))
+		tag.AddAttachedPicture(id3v2.PictureFrame{
+			Encoding:    id3v2.EncodingUTF8,
+			MimeType:    mime,
+			PictureType: id3v2.PTFrontCover,
+			Description: "Cover",
+			Picture:     episode.Picture,
+		})
+	} else if len(episode.Picture) > 0 {
+		log.Printf("episode tags: skipping cover in %s", path)
+	}
+	return tag.Save()
+}
