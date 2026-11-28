@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/antchfx/xmlquery"
 	strip "github.com/grokify/html-strip-tags-go"
 	"go.uber.org/zap"
+	"golang.org/x/net/html/charset"
 	"gorm.io/gorm"
 )
 
@@ -31,8 +33,17 @@ func init() {
 
 func ParseOpml(content string) (model.OpmlModel, error) {
 	var response model.OpmlModel
-	err := xml.Unmarshal([]byte(content), &response)
+	err := unmarshalXML([]byte(content), &response)
 	return response, err
+}
+
+// unmarshalXML decodes XML that may declare a non-UTF-8 charset.
+// encoding/xml refuses those documents unless Decoder.CharsetReader is set,
+// which surfaces as: xml: encoding "ISO-8859-1" declared but Decoder.CharsetReader is nil.
+func unmarshalXML(data []byte, v interface{}) error {
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	decoder.CharsetReader = charset.NewReaderLabel
+	return decoder.Decode(v)
 }
 
 //FetchURL is
@@ -42,7 +53,7 @@ func FetchURL(url string) (model.PodcastData, []byte, error) {
 		return model.PodcastData{}, nil, err
 	}
 	var response model.PodcastData
-	err = xml.Unmarshal(body, &response)
+	err = unmarshalXML(body, &response)
 	return response, body, err
 }
 func GetPodcastById(id string) *db.Podcast {
