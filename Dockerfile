@@ -1,8 +1,10 @@
-ARG GO_VERSION=1.15.2
+ARG GO_VERSION=1.25
 
 FROM golang:${GO_VERSION}-alpine AS builder
 
 RUN apk update && apk add alpine-sdk git && rm -rf /var/cache/apk/*
+
+ENV CGO_ENABLED=1
 
 RUN mkdir -p /api
 WORKDIR /api
@@ -16,7 +18,7 @@ RUN go build -o ./app ./main.go
 
 FROM alpine:latest
 
-LABEL org.opencontainers.image.source="https://github.com/akhilrex/podgrab"
+LABEL org.opencontainers.image.source="https://github.com/etorhub/podgrab"
 
 ENV CONFIG=/config
 ENV DATA=/assets

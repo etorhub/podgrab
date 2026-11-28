@@ -96,24 +96,24 @@ The easiest way to run Podgrab is to run it as a docker container.
 Simple setup without mounted volumes (for testing and evaluation)
 
 ```sh
-  docker run -d -p 8080:8080 --name=podgrab akhilrex/podgrab
+  docker run -d -p 8080:8080 --name=podgrab ghcr.io/etorhub/podgrab:latest
 ```
 
 Binding local volumes to the container
 
 ```sh
-   docker run -d -p 8080:8080 --name=podgrab -v "/host/path/to/assets:/assets" -v "/host/path/to/config:/config"  akhilrex/podgrab
+   docker run -d -p 8080:8080 --name=podgrab -v "/host/path/to/assets:/assets" -v "/host/path/to/config:/config"  ghcr.io/etorhub/podgrab:latest
 ```
 
 ### Using Docker-Compose
 
-Modify the docker compose file provided [here](https://github.com/akhilrex/podgrab/blob/master/docker-compose.yml) to update the volume and port binding and run the following command
+Modify the docker compose file provided [here](https://github.com/etorhub/podgrab/blob/master/docker-compose.yml) to update the volume and port binding and run the following command
 
 ```yaml
 version: "2.1"
 services:
   podgrab:
-    image: akhilrex/podgrab
+    image: ghcr.io/etorhub/podgrab:latest
     container_name: podgrab
     environment:
       - CHECK_FREQUENCY=240
