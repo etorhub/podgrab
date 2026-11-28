@@ -46,7 +46,7 @@ func unmarshalXML(data []byte, v interface{}) error {
 	return decoder.Decode(v)
 }
 
-//FetchURL is
+// FetchURL is
 func FetchURL(url string) (model.PodcastData, []byte, error) {
 	body, err := makeQuery(url)
 	if err != nil {
@@ -523,6 +523,26 @@ func GetPodcastPrefix(item *db.PodcastItem, setting *db.Setting) string {
 	}
 	return prefix
 }
+
+// downloadEpisodeFile and markEpisodeDownloaded are the batch-job seams.
+// Tests replace them so a failed download can be asserted without the network.
+var downloadEpisodeFile = Download
+var markEpisodeDownloaded = SetPodcastItemAsDownloaded
+
+// recordDownloadedEpisode marks the item downloaded only when the file
+// was actually stored. DownloadMissingEpisodes and DownloadSingleEpisode
+// both use this rule.
+func recordDownloadedEpisode(item *db.PodcastItem, setting *db.Setting) error {
+	url, err := downloadEpisodeFile(item.FileURL, item.Title, item.Podcast.Title, GetPodcastPrefix(item, setting))
+	if err != nil {
+		return err
+	}
+	if url == "" {
+		return errors.New("download returned an empty path")
+	}
+	return markEpisodeDownloaded(item.ID, url)
+}
+
 func DownloadMissingEpisodes() error {
 	const JOB_NAME = "DownloadMissingEpisodes"
 	lock := db.GetLock(JOB_NAME)
@@ -531,21 +551,23 @@ func DownloadMissingEpisodes() error {
 		return nil
 	}
 	db.Lock(JOB_NAME, 120)
+	defer db.Unlock(JOB_NAME)
 	setting := db.GetOrCreateSetting()
 
 	data, err := db.GetAllPodcastItemsToBeDownloaded()
-
-	fmt.Println("Processing episodes: ", strconv.Itoa(len(*data)))
 	if err != nil {
 		return err
 	}
+
+	fmt.Println("Processing episodes: ", strconv.Itoa(len(*data)))
 	var wg sync.WaitGroup
 	for index, item := range *data {
 		wg.Add(1)
 		go func(item db.PodcastItem, setting db.Setting) {
 			defer wg.Done()
-			url, _ := Download(item.FileURL, item.Title, item.Podcast.Title, GetPodcastPrefix(&item, &setting))
-			SetPodcastItemAsDownloaded(item.ID, url)
+			if err := recordDownloadedEpisode(&item, &setting); err != nil {
+				fmt.Println(err.Error())
+			}
 		}(item, *setting)
 
 		if index%setting.MaxDownloadConcurrency == 0 {
@@ -553,25 +575,45 @@ func DownloadMissingEpisodes() error {
 		}
 	}
 	wg.Wait()
-	db.Unlock(JOB_NAME)
 	return nil
 }
+
+// nextStatusForMissingFile decides how CheckMissingFiles treats an item
+// that is already marked downloaded. An empty path or a zero-byte file is a
+// failed download and stays eligible for retry. A path that pointed at a
+// removed file can be marked deleted when that setting is on.
+func nextStatusForMissingFile(downloadPath string, dontDownloadDeleted bool) (db.DownloadStatus, bool) {
+	if downloadPath == "" || fileIsEmpty(downloadPath) {
+		return db.NotDownloaded, true
+	}
+	if !FileExists(downloadPath) {
+		if dontDownloadDeleted {
+			return db.Deleted, true
+		}
+		return db.NotDownloaded, true
+	}
+	return 0, false
+}
+
+func fileIsEmpty(downloadPath string) bool {
+	info, err := os.Stat(downloadPath)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	return info.Size() == 0
+}
+
 func CheckMissingFiles() error {
 	data, err := db.GetAllPodcastItemsAlreadyDownloaded()
-	setting := db.GetOrCreateSetting()
-
-	//fmt.Println("Processing episodes: ", strconv.Itoa(len(*data)))
 	if err != nil {
 		return err
 	}
+	setting := db.GetOrCreateSetting()
+
 	for _, item := range *data {
-		fileExists := FileExists(item.DownloadPath)
-		if !fileExists {
-			if setting.DontDownloadDeletedFromDisk {
-				SetPodcastItemAsNotDownloaded(item.ID, db.Deleted)
-			} else {
-				SetPodcastItemAsNotDownloaded(item.ID, db.NotDownloaded)
-			}
+		status, update := nextStatusForMissingFile(item.DownloadPath, setting.DontDownloadDeletedFromDisk)
+		if update {
+			SetPodcastItemAsNotDownloaded(item.ID, status)
 		}
 	}
 	return nil
@@ -611,18 +653,16 @@ func DownloadSingleEpisode(podcastItemId string) error {
 	setting := db.GetOrCreateSetting()
 	SetPodcastItemAsQueuedForDownload(podcastItemId)
 
-	url, err := Download(podcastItem.FileURL, podcastItem.Title, podcastItem.Podcast.Title, GetPodcastPrefix(&podcastItem, setting))
-
+	err = recordDownloadedEpisode(&podcastItem, setting)
 	if err != nil {
 		fmt.Println(err.Error())
 		return err
 	}
-	err = SetPodcastItemAsDownloaded(podcastItem.ID, url)
 
 	if setting.DownloadEpisodeImages {
 		downloadImageLocally(podcastItem.ID)
 	}
-	return err
+	return nil
 }
 
 func RefreshEpisodes() error {
