@@ -626,7 +626,11 @@ func holdJobLock(ctx context.Context, cancel context.CancelFunc, token string) {
 			return
 		case <-ticker.C:
 			ok, err := db.RenewLock(downloadMissingEpisodesJob, token, 120)
-			if err != nil || !ok {
+			if err != nil {
+				Logger.Errorw("Could not renew the download lock", "error", err)
+				continue
+			}
+			if !ok {
 				Logger.Errorw("Lost the download lock")
 				cancel()
 				return
@@ -644,14 +648,32 @@ func downloadEpisodeFile(item *db.PodcastItem, prefix string) (string, error) {
 	return Download(item.FileURL, item.Title, item.Podcast.Title, item.PodcastID, item.ID, prefix)
 }
 
+func waitForDownloadLock() (string, error) {
+	for {
+		token, ok, err := db.TryLock(downloadMissingEpisodesJob, 120)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return token, nil
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// downloadPending keeps a second cron tick from waiting behind the same lock.
+var downloadPending sync.Mutex
+
 func DownloadMissingEpisodes() error {
-	token, ok, err := db.TryLock(downloadMissingEpisodesJob, 120)
+	if !downloadPending.TryLock() {
+		fmt.Println(downloadMissingEpisodesJob + " skipped: a download is already waiting")
+		return nil
+	}
+	defer downloadPending.Unlock()
+
+	token, err := waitForDownloadLock()
 	if err != nil {
 		return err
-	}
-	if !ok {
-		fmt.Println(downloadMissingEpisodesJob + " skipped: a download or retag is already running")
-		return nil
 	}
 	defer db.UnlockToken(downloadMissingEpisodesJob, token)
 	ctx, cancel := context.WithCancel(context.Background())

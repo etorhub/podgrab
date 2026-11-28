@@ -90,6 +90,22 @@ func TestExpiredLockCanBeTakenWithoutClearingTheNewHolder(t *testing.T) {
 	}
 }
 
+func TestUnlockLeavesATokenLease(t *testing.T) {
+	setupDBTest(t)
+	token, ok, err := TryLock("DownloadMissingEpisodes", 120)
+	if err != nil || !ok {
+		t.Fatal(err, ok)
+	}
+	Unlock("DownloadMissingEpisodes")
+	if !GetLock("DownloadMissingEpisodes").IsLocked() {
+		t.Fatal("Unlock cleared a token lease")
+	}
+	UnlockToken("DownloadMissingEpisodes", token)
+	if GetLock("DownloadMissingEpisodes").IsLocked() {
+		t.Fatal("holder did not release the lock")
+	}
+}
+
 func TestEpisodeNumbersStayUniqueWhenDatesMatch(t *testing.T) {
 	setupDBTest(t)
 	podcast := Podcast{Title: "The Show", URL: "https://example.com/show"}

@@ -419,10 +419,24 @@ func lockIsCurrent(job JobLock) bool {
 }
 
 // RenewLock extends the lease when token still holds name.
+// A busy database is retried so one locked write does not look like a lost lease.
 func RenewLock(name, token string, duration int) (bool, error) {
 	if token == "" {
 		return false, nil
 	}
+	var last error
+	for attempt := 0; attempt < 5; attempt++ {
+		ok, err := renewLock(name, token, duration)
+		if err == nil || !isDatabaseBusy(err) {
+			return ok, err
+		}
+		last = err
+		time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
+	}
+	return false, last
+}
+
+func renewLock(name, token string, duration int) (bool, error) {
 	jobLockMu.Lock()
 	defer jobLockMu.Unlock()
 	result := DB.Model(&JobLock{}).Where("name = ? AND token = ?", name, token).
@@ -462,7 +476,7 @@ func Unlock(name string) {
 	jobLockMu.Lock()
 	defer jobLockMu.Unlock()
 	jobLock := GetLock(name)
-	if jobLock == nil {
+	if jobLock == nil || jobLock.ID == "" || jobLock.Token != "" {
 		return
 	}
 	jobLock.Duration = 0
