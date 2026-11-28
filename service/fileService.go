@@ -179,6 +179,11 @@ func fetchToFile(link string, dir string, fileName string, episode bool) (string
 	if written == 0 {
 		return "", errors.New("download failed: empty body")
 	}
+	// CreateTemp uses mode 0600. os.Create used 0666, which is what left
+	// episode files readable after the process umask.
+	if err := os.Chmod(tmpName, 0644); err != nil {
+		return "", err
+	}
 
 	finalPath := path.Join(dir, fileName)
 	if err := os.Rename(tmpName, finalPath); err != nil {

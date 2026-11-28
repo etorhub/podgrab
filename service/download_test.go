@@ -364,6 +364,13 @@ func assertFileContains(t *testing.T, path string, want string) {
 	if string(got) != want {
 		t.Fatalf("file contents = %q, want %q", got, want)
 	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0444 != 0444 {
+		t.Fatalf("file mode = %v, want it to stay world-readable", info.Mode().Perm())
+	}
 }
 
 func assertNoFiles(t *testing.T, dir string) {
