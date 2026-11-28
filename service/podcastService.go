@@ -678,6 +678,19 @@ func DeletePodcast(id string, deleteFiles bool) error {
 	if err != nil {
 		return err
 	}
+
+	// Decide before deleting anything. A failed lookup must not remove episode
+	// rows and then leave the podcast in place, and a shared directory must
+	// survive even when this show's own files are deleted.
+	removeDirectory := false
+	if deleteFiles {
+		shared, sharedErr := anotherPodcastUsesDirectory(id, podcast.Title)
+		if sharedErr != nil {
+			return sharedErr
+		}
+		removeDirectory = !shared
+	}
+
 	var podcastItems []db.PodcastItem
 
 	err = db.GetAllPodcastItemsByPodcastId(id, &podcastItems)
@@ -697,18 +710,11 @@ func DeletePodcast(id string, deleteFiles bool) error {
 	}
 
 	// Keep Files leaves the show directory in place, including files this app
-	// did not create. When files are deleted, still leave a directory that
-	// another podcast's sanitized title resolves to.
-	if deleteFiles {
-		shared, sharedErr := anotherPodcastUsesDirectory(id, podcast.Title)
-		if sharedErr != nil {
-			return sharedErr
-		}
-		if !shared {
-			err = deletePodcastFolder(podcast.Title)
-			if err != nil {
-				return err
-			}
+	// did not create.
+	if removeDirectory {
+		err = deletePodcastFolder(podcast.Title)
+		if err != nil {
+			return err
 		}
 	}
 
