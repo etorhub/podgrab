@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/akhilrex/podgrab/db"
 )
@@ -376,5 +377,104 @@ func TestImageDownloadRejectsFailedResponses(t *testing.T) {
 			}
 			assertNoTempDownloads(t)
 		})
+	}
+}
+
+func TestLongTitleDownloadsUnderTruncatedName(t *testing.T) {
+	setupServiceTest(t)
+	const body = "long-audio"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+
+	title := strings.Repeat("a", 300)
+	item := addEpisode(t, "Long Show", title, srv.URL+"/episode.mp3", db.NotDownloaded, "")
+	if err := DownloadMissingEpisodes(); err != nil {
+		t.Fatal(err)
+	}
+	item = mustItem(t, item.ID)
+	if item.DownloadStatus != db.Downloaded {
+		t.Fatalf("status=%d", item.DownloadStatus)
+	}
+	base := path.Base(item.DownloadPath)
+	if len(base) > maxComponentBytes || !utf8.ValidString(base) {
+		t.Fatalf("name %q len=%d", base, len(base))
+	}
+	want := plainEpisodeFileName(title, item.ID, "", ".mp3")
+	if base != want {
+		t.Fatalf("name = %q, want %q", base, want)
+	}
+	data, err := os.ReadFile(item.DownloadPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != body {
+		t.Fatalf("body = %q", data)
+	}
+}
+
+func TestCollidingLongTitlesDownloadDifferentFiles(t *testing.T) {
+	setupServiceTest(t)
+	const body = "shared-stem"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+
+	podcast := db.Podcast{Title: "Long Show", URL: "https://example.com/long"}
+	if err := db.CreatePodcast(&podcast); err != nil {
+		t.Fatal(err)
+	}
+	stem := strings.Repeat("a", 300)
+	var items [2]db.PodcastItem
+	for i, extra := range []string{"one", "two"} {
+		items[i] = db.PodcastItem{
+			PodcastID:      podcast.ID,
+			Title:          stem + extra,
+			FileURL:        srv.URL + "/episode.mp3",
+			GUID:           extra,
+			DownloadStatus: db.NotDownloaded,
+		}
+		if err := db.CreatePodcastItem(&items[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := DownloadMissingEpisodes(); err != nil {
+		t.Fatal(err)
+	}
+
+	seen := map[string]bool{}
+	plain := plainEpisodeFileName(items[0].Title, items[0].ID, "", ".mp3")
+	for _, item := range items {
+		got := mustItem(t, item.ID)
+		if got.DownloadStatus != db.Downloaded {
+			t.Fatalf("status=%d title=%q", got.DownloadStatus, item.Title)
+		}
+		base := path.Base(got.DownloadPath)
+		if len(base) > maxComponentBytes || !utf8.ValidString(base) {
+			t.Fatalf("name %q len=%d", base, len(base))
+		}
+		if base == plain {
+			t.Fatalf("collision kept the plain name %q", base)
+		}
+		if seen[base] {
+			t.Fatalf("duplicate name %q", base)
+		}
+		seen[base] = true
+		data, err := os.ReadFile(got.DownloadPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != body {
+			t.Fatalf("body = %q", data)
+		}
+		show := path.Base(path.Dir(got.DownloadPath))
+		if strings.ContainsAny(show, `/\`) || strings.ContainsAny(base, `/\`) {
+			t.Fatalf("path escaped: %s", got.DownloadPath)
+		}
 	}
 }

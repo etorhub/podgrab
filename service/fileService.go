@@ -24,12 +24,36 @@ func Download(link, episodeTitle, podcastName, podcastID, itemID, prefix string)
 	if link == "" {
 		return "", errors.New("Download path empty")
 	}
-	fileName := getFileName(link, episodeTitle, itemID, ".mp3")
-	if prefix != "" {
-		fileName = fmt.Sprintf("%s-%s", prefix, fileName)
-	}
+	ext := fileExtension(link, ".mp3")
 	folder := createDataFolderIfNotExists(podcastName, podcastID)
+	siblings, err := siblingPlainFileNames(podcastID, itemID, ext)
+	if err != nil {
+		return "", err
+	}
+	plain := plainEpisodeFileName(episodeTitle, itemID, prefix, ext)
+	_, statErr := os.Stat(path.Join(folder, plain))
+	fileName := episodeFileName(episodeTitle, itemID, prefix, ext, siblings, statErr == nil, "")
 	return downloadToFile(link, path.Join(folder, fileName), true)
+}
+
+func siblingPlainFileNames(podcastID, itemID, ext string) ([]string, error) {
+	if podcastID == "" {
+		return nil, nil
+	}
+	var items []db.PodcastItem
+	if err := db.GetAllPodcastItemsByPodcastId(podcastID, &items); err != nil {
+		return nil, err
+	}
+	setting := db.GetOrCreateSetting()
+	names := make([]string, 0, len(items))
+	for i := range items {
+		other := &items[i]
+		if other.ID == itemID {
+			continue
+		}
+		names = append(names, plainEpisodeFileName(other.Title, other.ID, GetPodcastPrefix(other, setting), linkExtension(other.FileURL, ext)))
+	}
+	return names, nil
 }
 
 func GetPodcastLocalImagePath(link, podcastName, podcastID string) string {

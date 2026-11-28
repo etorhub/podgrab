@@ -1,9 +1,12 @@
 package service
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/url"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/akhilrex/podgrab/internal/sanitize"
 	stringy "github.com/gobeam/stringy"
@@ -12,6 +15,9 @@ import (
 const (
 	fallbackShowName    = "podcast"
 	fallbackEpisodeName = "episode"
+	maxComponentBytes   = 255
+	// nameSuffixBytes is "-" plus the first 8 hex characters of a SHA-256.
+	nameSuffixBytes = 9
 )
 
 // sanitizeComponent makes one file or directory name safe on Linux and Windows.
@@ -94,9 +100,9 @@ func showDirectoryName(title, podcastID string) string {
 		name = sanitizeComponent(podcastID)
 	}
 	if !usableComponent(name) {
-		return fallbackShowName
+		name = fallbackShowName
 	}
-	return name
+	return truncateRunes(name, maxComponentBytes)
 }
 
 // episodeStem is the kebab-cased file stem. Show directories are not kebab-cased.
@@ -128,7 +134,19 @@ func kebabCase(name string) string {
 func fileExtension(link, defaultExtension string) string {
 	fileURL, err := url.Parse(link)
 	checkError(err)
-	ext := filepath.Ext(fileURL.Path)
+	return extensionOf(fileURL.Path, defaultExtension)
+}
+
+func linkExtension(link, defaultExtension string) string {
+	fileURL, err := url.Parse(link)
+	if err != nil {
+		return defaultExtension
+	}
+	return extensionOf(fileURL.Path, defaultExtension)
+}
+
+func extensionOf(urlPath, defaultExtension string) string {
+	ext := filepath.Ext(urlPath)
 	if ext == "" {
 		return defaultExtension
 	}
@@ -137,4 +155,90 @@ func fileExtension(link, defaultExtension string) string {
 
 func getFileName(link, title, itemID, defaultExtension string) string {
 	return episodeStem(title, itemID) + fileExtension(link, defaultExtension)
+}
+
+// truncateRunes cuts s to at most maxBytes without splitting a rune.
+func truncateRunes(s string, maxBytes int) string {
+	if maxBytes <= 0 || s == "" {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	size := 0
+	for i, r := range s {
+		n := utf8.RuneLen(r)
+		if size+n > maxBytes {
+			return s[:i]
+		}
+		size += n
+	}
+	return s
+}
+
+func prefixPart(prefix string) string {
+	if prefix == "" {
+		return ""
+	}
+	return prefix + "-"
+}
+
+// plainEpisodeFileName is the episode file name before a collision suffix.
+// The prefix and extension are reserved so the component stays within 255 bytes.
+func plainEpisodeFileName(title, itemID, prefix, ext string) string {
+	stem := episodeStem(title, itemID)
+	return fitEpisodeComponent(prefixPart(prefix), stem, ext, maxComponentBytes)
+}
+
+func fitEpisodeComponent(prefixPart, stem, ext string, max int) string {
+	budget := max - len(prefixPart) - len(ext)
+	if budget < 1 {
+		return truncateRunes(prefixPart+stem+ext, max)
+	}
+	if len(stem) > budget {
+		stem = truncateRunes(stem, budget)
+	}
+	return prefixPart + stem + ext
+}
+
+// episodeFileName appends a short hash of the original title when the plain
+// name is shared with another episode, or when that path is already a different
+// file. A plain name that is unique and fits is returned unchanged.
+func episodeFileName(title, itemID, prefix, ext string, siblingPlain []string, plainExists bool, storedPath string) string {
+	plain := plainEpisodeFileName(title, itemID, prefix, ext)
+	unique := !containsString(siblingPlain, plain)
+	fits := len(plain) <= maxComponentBytes
+	if unique && fits {
+		return plain
+	}
+	if !unique || (plainExists && storedPath != plain) {
+		return suffixedEpisodeFileName(title, itemID, prefix, ext)
+	}
+	return plain
+}
+
+func suffixedEpisodeFileName(title, itemID, prefix, ext string) string {
+	sum := sha256.Sum256([]byte(title))
+	suffix := hex.EncodeToString(sum[:])[:8]
+	head := prefixPart(prefix)
+	stem := episodeStem(title, itemID)
+	budget := maxComponentBytes - len(head) - len(ext) - nameSuffixBytes
+	if budget < 1 {
+		return truncateRunes(head+suffix+ext, maxComponentBytes)
+	}
+	stem = truncateRunes(stem, budget)
+	body := suffix
+	if stem != "" {
+		body = stem + "-" + suffix
+	}
+	return head + body + ext
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }

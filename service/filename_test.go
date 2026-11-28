@@ -5,6 +5,7 @@ import (
 	"path"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestSanitizeKeepsSafeNames(t *testing.T) {
@@ -123,5 +124,69 @@ func TestEmptyShowNameUsesPodcastID(t *testing.T) {
 	}
 	if got := episodeStem(".", "item-9"); got != "item-9" {
 		t.Fatalf("stem = %q", got)
+	}
+}
+
+func TestComponentStaysWithin255Bytes(t *testing.T) {
+	longShow := strings.Repeat("日", 100)
+	dir := showDirectoryName(longShow, "pod")
+	if len(dir) > maxComponentBytes || !utf8.ValidString(dir) || dir == "" {
+		t.Fatalf("directory len=%d valid=%v", len(dir), utf8.ValidString(dir))
+	}
+
+	title := strings.Repeat("a", 300)
+	file := plainEpisodeFileName(title, "item", "", ".mp3")
+	if len(file) > maxComponentBytes || !strings.HasSuffix(file, ".mp3") || !utf8.ValidString(file) {
+		t.Fatalf("file = %q len=%d", file, len(file))
+	}
+	if strings.Contains(strings.TrimSuffix(file, ".mp3"), "-") {
+		t.Fatalf("plain truncated name has a suffix: %q", file)
+	}
+
+	prefix := "2020-01-02"
+	withPrefix := plainEpisodeFileName(title, "item", prefix, ".mp3")
+	if len(withPrefix) > maxComponentBytes || !strings.HasPrefix(withPrefix, prefix+"-") || !strings.HasSuffix(withPrefix, ".mp3") {
+		t.Fatalf("prefixed = %q len=%d", withPrefix, len(withPrefix))
+	}
+}
+
+func TestUniqueLongNameOmitsHash(t *testing.T) {
+	title := strings.Repeat("b", 300)
+	plain := plainEpisodeFileName(title, "item", "", ".mp3")
+	got := episodeFileName(title, "item", "", ".mp3", nil, true, "")
+	if got != plain {
+		t.Fatalf("unique file on disk = %q, want %q", got, plain)
+	}
+}
+
+func TestSharedPlainNamesGetStableSuffixes(t *testing.T) {
+	base := strings.Repeat("a", 300)
+	firstTitle := base + "one"
+	secondTitle := base + "two"
+	firstPlain := plainEpisodeFileName(firstTitle, "item-1", "", ".mp3")
+	secondPlain := plainEpisodeFileName(secondTitle, "item-2", "", ".mp3")
+	if firstPlain != secondPlain {
+		t.Fatalf("truncation did not collide: %q vs %q", firstPlain, secondPlain)
+	}
+
+	first := episodeFileName(firstTitle, "item-1", "", ".mp3", []string{secondPlain}, false, "")
+	second := episodeFileName(secondTitle, "item-2", "", ".mp3", []string{firstPlain}, false, "")
+	if first == second || first == firstPlain || second == secondPlain {
+		t.Fatalf("names = %q %q plain %q", first, second, firstPlain)
+	}
+	for _, name := range []string{first, second} {
+		if len(name) > maxComponentBytes || !utf8.ValidString(name) || strings.ContainsAny(name, `/\`) {
+			t.Fatalf("bad name %q len=%d", name, len(name))
+		}
+	}
+	again := episodeFileName(firstTitle, "item-1", "", ".mp3", []string{secondPlain}, false, "")
+	if again != first {
+		t.Fatalf("suffix changed: %q vs %q", again, first)
+	}
+
+	helloQ := episodeFileName("Hello?", "item-1", "", ".mp3", []string{plainEpisodeFileName("Hello!", "item-2", "", ".mp3")}, false, "")
+	helloE := episodeFileName("Hello!", "item-2", "", ".mp3", []string{plainEpisodeFileName("Hello?", "item-1", "", ".mp3")}, false, "")
+	if helloQ == helloE || helloQ == "Hello.mp3" || helloE == "Hello.mp3" {
+		t.Fatalf("sanitized collision = %q %q", helloQ, helloE)
 	}
 }
