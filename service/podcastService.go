@@ -696,12 +696,19 @@ func DeletePodcast(id string, deleteFiles bool) error {
 
 	}
 
-	// Keep Files must leave the show directory alone. That folder is the
-	// archive other tools scan, and it can hold files this app did not create.
+	// Keep Files leaves the show directory in place, including files this app
+	// did not create. When files are deleted, still leave a directory that
+	// another podcast's sanitized title resolves to.
 	if deleteFiles {
-		err = deletePodcastFolder(podcast.Title)
-		if err != nil {
-			return err
+		shared, sharedErr := anotherPodcastUsesDirectory(id, podcast.Title)
+		if sharedErr != nil {
+			return sharedErr
+		}
+		if !shared {
+			err = deletePodcastFolder(podcast.Title)
+			if err != nil {
+				return err
+			}
 		}
 	}
 
@@ -712,6 +719,26 @@ func DeletePodcast(id string, deleteFiles bool) error {
 	return nil
 
 }
+
+// anotherPodcastUsesDirectory reports whether a different podcast stores its
+// episodes in the same show directory as title.
+func anotherPodcastUsesDirectory(id, title string) (bool, error) {
+	var podcasts []db.Podcast
+	if err := db.GetAllPodcasts(&podcasts, ""); err != nil {
+		return false, err
+	}
+	directory := podcastDirectory(title)
+	for _, other := range podcasts {
+		if other.ID == id {
+			continue
+		}
+		if podcastDirectory(other.Title) == directory {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func DeleteTag(id string) error {
 	db.UntagAllByTagId(id)
 	err := db.DeleteTagById(id)
