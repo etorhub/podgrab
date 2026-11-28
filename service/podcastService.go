@@ -718,6 +718,18 @@ func DeleteTag(id string) error {
 
 }
 
+// defaultUserAgent identifies this application when Settings has no User-Agent.
+// It must not impersonate a browser or another podcast client.
+const defaultUserAgent = "Podgrab (+https://github.com/etorhub/podgrab)"
+
+func queryUserAgent() string {
+	setting := db.GetOrCreateSetting()
+	if len(setting.UserAgent) > 0 {
+		return setting.UserAgent
+	}
+	return defaultUserAgent
+}
+
 func makeQuery(url string) ([]byte, error) {
 	//link := "https://www.goodreads.com/search/index.xml?q=Good%27s+Omens&key=" + "jCmNlIXjz29GoB8wYsrd0w"
 	//link := "https://www.goodreads.com/search/index.xml?key=jCmNlIXjz29GoB8wYsrd0w&q=Ender%27s+Game"
@@ -726,6 +738,7 @@ func makeQuery(url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", queryUserAgent())
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
