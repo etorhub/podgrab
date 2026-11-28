@@ -527,6 +527,15 @@ func episodeDownloadSucceeded(path string, err error) bool {
 	return err == nil && path != ""
 }
 
+// downloadEpisodeFile keeps a stored DownloadPath. A new name is computed only
+// when the item does not have one yet.
+func downloadEpisodeFile(item *db.PodcastItem, prefix string) (string, error) {
+	if strings.TrimSpace(item.DownloadPath) != "" {
+		return downloadToFile(item.FileURL, item.DownloadPath, true)
+	}
+	return Download(item.FileURL, item.Title, item.Podcast.Title, item.PodcastID, item.ID, prefix)
+}
+
 func DownloadMissingEpisodes() error {
 	const JOB_NAME = "DownloadMissingEpisodes"
 	lock := db.GetLock(JOB_NAME)
@@ -548,7 +557,7 @@ func DownloadMissingEpisodes() error {
 		wg.Add(1)
 		go func(item db.PodcastItem, setting db.Setting) {
 			defer wg.Done()
-			url, err := Download(item.FileURL, item.Title, item.Podcast.Title, item.PodcastID, item.ID, GetPodcastPrefix(&item, &setting))
+			url, err := downloadEpisodeFile(&item, GetPodcastPrefix(&item, &setting))
 			if !episodeDownloadSucceeded(url, err) {
 				if err != nil {
 					Logger.Errorw("Episode download failed: "+item.Title, "error", err)
@@ -637,7 +646,7 @@ func DownloadSingleEpisode(podcastItemId string) error {
 	setting := db.GetOrCreateSetting()
 	SetPodcastItemAsQueuedForDownload(podcastItemId)
 
-	url, err := Download(podcastItem.FileURL, podcastItem.Title, podcastItem.Podcast.Title, podcastItem.PodcastID, podcastItem.ID, GetPodcastPrefix(&podcastItem, setting))
+	url, err := downloadEpisodeFile(&podcastItem, GetPodcastPrefix(&podcastItem, setting))
 
 	if !episodeDownloadSucceeded(url, err) {
 		if err != nil {

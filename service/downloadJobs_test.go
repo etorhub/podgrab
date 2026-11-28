@@ -248,3 +248,122 @@ func TestLaterRunRetriesZeroByteDownload(t *testing.T) {
 		t.Fatalf("body = %q", data)
 	}
 }
+
+func TestAddPodcastItemsKeepsStoredDownloadPath(t *testing.T) {
+	setupServiceTest(t)
+	const guid = "guid-kept"
+	feed := `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Renamed Show</title>
+    <item>
+      <title>A different title with : colon / slash</title>
+      <guid>` + guid + `</guid>
+      <pubDate>Mon, 02 Jan 2006 15:04:05 -0700</pubDate>
+      <enclosure url="https://example.com/new.mp3" type="audio/mpeg"/>
+    </item>
+  </channel>
+</rss>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte(feed))
+	}))
+	t.Cleanup(srv.Close)
+
+	podcast := db.Podcast{Title: "Show", URL: srv.URL}
+	if err := db.CreatePodcast(&podcast); err != nil {
+		t.Fatal(err)
+	}
+	stored := filepath.Join(os.Getenv("DATA"), "already-there.mp3")
+	if err := os.WriteFile(stored, []byte("kept"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	item := db.PodcastItem{
+		PodcastID:      podcast.ID,
+		Title:          "Original",
+		GUID:           guid,
+		FileURL:        "https://example.com/old.mp3",
+		DownloadPath:   stored,
+		DownloadStatus: db.Downloaded,
+	}
+	if err := db.CreatePodcastItem(&item); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := AddPodcastItems(&podcast, false); err != nil {
+		t.Fatal(err)
+	}
+	got := mustItem(t, item.ID)
+	if got.DownloadPath != stored || got.DownloadStatus != db.Downloaded || got.Title != "Original" {
+		t.Fatalf("path=%q status=%d title=%q", got.DownloadPath, got.DownloadStatus, got.Title)
+	}
+}
+
+func TestDownloadReusesStoredPath(t *testing.T) {
+	setupServiceTest(t)
+	const body = "stored-audio"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+
+	stored := filepath.Join(os.Getenv("DATA"), "kept-name.mp3")
+	title := "Episode With: Colon"
+	item := addEpisode(t, "Show", title, srv.URL+"/episode.mp3", db.NotDownloaded, stored)
+	if err := DownloadMissingEpisodes(); err != nil {
+		t.Fatal(err)
+	}
+	item = mustItem(t, item.ID)
+	if item.DownloadStatus != db.Downloaded || item.DownloadPath != stored {
+		t.Fatalf("status=%d path=%q", item.DownloadStatus, item.DownloadPath)
+	}
+	data, err := os.ReadFile(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != body {
+		t.Fatalf("body = %q", data)
+	}
+	computed := filepath.Join(podcastDirectory("Show", item.PodcastID), plainEpisodeFileName(title, item.ID, "", ".mp3"))
+	if computed != stored {
+		if _, statErr := os.Stat(computed); !os.IsNotExist(statErr) {
+			t.Fatalf("new file created at %s", computed)
+		}
+	}
+
+	if err := CheckMissingFiles(); err != nil {
+		t.Fatal(err)
+	}
+	item = mustItem(t, item.ID)
+	if item.DownloadPath != stored || item.DownloadStatus != db.Downloaded {
+		t.Fatalf("after check status=%d path=%q", item.DownloadStatus, item.DownloadPath)
+	}
+}
+
+func TestDownloadSingleEpisodeReusesStoredPath(t *testing.T) {
+	setupServiceTest(t)
+	const body = "single-stored"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+
+	stored := filepath.Join(os.Getenv("DATA"), "single-kept.mp3")
+	item := addEpisode(t, "Show", "Other: Title", srv.URL+"/episode.mp3", db.NotDownloaded, stored)
+	if err := DownloadSingleEpisode(item.ID); err != nil {
+		t.Fatal(err)
+	}
+	item = mustItem(t, item.ID)
+	if item.DownloadStatus != db.Downloaded || item.DownloadPath != stored {
+		t.Fatalf("status=%d path=%q", item.DownloadStatus, item.DownloadPath)
+	}
+	data, err := os.ReadFile(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != body {
+		t.Fatalf("body = %q", data)
+	}
+}
