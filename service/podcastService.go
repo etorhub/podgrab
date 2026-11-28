@@ -696,9 +696,13 @@ func DeletePodcast(id string, deleteFiles bool) error {
 
 	}
 
-	err = deletePodcastFolder(podcast.Title)
-	if err != nil {
-		return err
+	// Keep Files must leave the show directory alone. That folder is the
+	// archive other tools scan, and it can hold files this app did not create.
+	if deleteFiles {
+		err = deletePodcastFolder(podcast.Title)
+		if err != nil {
+			return err
+		}
 	}
 
 	err = db.DeletePodcastById(id)
