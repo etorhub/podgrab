@@ -8,6 +8,7 @@ import (
 	"io/ioutil"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/TheHippo/podcastindex"
 	"github.com/akhilrex/podgrab/db"
+	"github.com/akhilrex/podgrab/internal/tags"
 	"github.com/akhilrex/podgrab/model"
 	"github.com/antchfx/xmlquery"
 	strip "github.com/grokify/html-strip-tags-go"
@@ -527,6 +529,37 @@ func episodeDownloadSucceeded(path string, err error) bool {
 	return err == nil && path != ""
 }
 
+// tagSavedEpisode writes Plex tags after the audio file is on disk.
+// A failure is logged and does not change the download result.
+func tagSavedEpisode(item *db.PodcastItem, path string) {
+	episode := tags.Episode{
+		Title:       item.Title,
+		Album:       item.Podcast.Title,
+		AlbumArtist: item.Podcast.Title,
+		Artist:      item.Podcast.Title,
+		Genre:       "Podcast",
+	}
+	if !item.PubDate.IsZero() {
+		episode.Date = item.PubDate.Format("2006-01-02")
+	}
+	seq, err := db.GetEpisodeNumber(item.ID, item.PodcastID)
+	if err != nil {
+		Logger.Errorw("Could not number episode: "+item.Title, "error", err)
+	} else {
+		episode.Track = seq
+	}
+	coverPath := filepath.Join(filepath.Dir(path), "folder.jpg")
+	picture, err := os.ReadFile(coverPath)
+	if err == nil {
+		episode.Picture = picture
+	} else if !os.IsNotExist(err) {
+		Logger.Errorw("Could not read cover: "+coverPath, "error", err)
+	}
+	if err := tags.Write(path, episode); err != nil {
+		Logger.Errorw("Could not tag episode: "+path, "error", err)
+	}
+}
+
 // downloadEpisodeFile keeps a stored DownloadPath. A new name is computed only
 // when the item does not have one yet.
 func downloadEpisodeFile(item *db.PodcastItem, prefix string) (string, error) {
@@ -564,6 +597,7 @@ func DownloadMissingEpisodes() error {
 				}
 				return
 			}
+			tagSavedEpisode(&item, url)
 			if err := SetPodcastItemAsDownloaded(item.ID, url); err != nil {
 				Logger.Errorw("Could not mark episode downloaded: "+item.Title, "error", err)
 			}
@@ -655,6 +689,7 @@ func DownloadSingleEpisode(podcastItemId string) error {
 		}
 		return errors.New("Download path empty")
 	}
+	tagSavedEpisode(&podcastItem, url)
 	err = SetPodcastItemAsDownloaded(podcastItem.ID, url)
 
 	if setting.DownloadEpisodeImages {

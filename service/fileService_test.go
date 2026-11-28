@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -410,7 +411,7 @@ func TestLongTitleDownloadsUnderTruncatedName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != body {
+	if !bytes.HasSuffix(data, []byte(body)) {
 		t.Fatalf("body = %q", data)
 	}
 }
@@ -469,7 +470,7 @@ func TestCollidingLongTitlesDownloadDifferentFiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if string(data) != body {
+		if !bytes.HasSuffix(data, []byte(body)) {
 			t.Fatalf("body = %q", data)
 		}
 		show := path.Base(path.Dir(got.DownloadPath))
