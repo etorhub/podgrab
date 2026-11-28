@@ -523,6 +523,10 @@ func GetPodcastPrefix(item *db.PodcastItem, setting *db.Setting) string {
 	}
 	return prefix
 }
+func episodeDownloadSucceeded(path string, err error) bool {
+	return err == nil && path != ""
+}
+
 func DownloadMissingEpisodes() error {
 	const JOB_NAME = "DownloadMissingEpisodes"
 	lock := db.GetLock(JOB_NAME)
@@ -544,8 +548,16 @@ func DownloadMissingEpisodes() error {
 		wg.Add(1)
 		go func(item db.PodcastItem, setting db.Setting) {
 			defer wg.Done()
-			url, _ := Download(item.FileURL, item.Title, item.Podcast.Title, GetPodcastPrefix(&item, &setting))
-			SetPodcastItemAsDownloaded(item.ID, url)
+			url, err := Download(item.FileURL, item.Title, item.Podcast.Title, GetPodcastPrefix(&item, &setting))
+			if !episodeDownloadSucceeded(url, err) {
+				if err != nil {
+					Logger.Errorw("Episode download failed: "+item.Title, "error", err)
+				}
+				return
+			}
+			if err := SetPodcastItemAsDownloaded(item.ID, url); err != nil {
+				Logger.Errorw("Could not mark episode downloaded: "+item.Title, "error", err)
+			}
 		}(item, *setting)
 
 		if index%setting.MaxDownloadConcurrency == 0 {
@@ -565,13 +577,27 @@ func CheckMissingFiles() error {
 		return err
 	}
 	for _, item := range *data {
-		fileExists := FileExists(item.DownloadPath)
-		if !fileExists {
-			if setting.DontDownloadDeletedFromDisk {
-				SetPodcastItemAsNotDownloaded(item.ID, db.Deleted)
-			} else {
-				SetPodcastItemAsNotDownloaded(item.ID, db.NotDownloaded)
+		if strings.TrimSpace(item.DownloadPath) == "" {
+			// A failed download can be stored with no path. That is not a file the user deleted.
+			SetPodcastItemAsNotDownloaded(item.ID, db.NotDownloaded)
+			continue
+		}
+		info, statErr := os.Stat(item.DownloadPath)
+		if statErr != nil {
+			if os.IsNotExist(statErr) {
+				status := db.NotDownloaded
+				if setting.DontDownloadDeletedFromDisk {
+					status = db.Deleted
+				}
+				SetPodcastItemAsNotDownloaded(item.ID, status)
 			}
+			continue
+		}
+		if info.Size() == 0 {
+			if removeErr := os.Remove(item.DownloadPath); removeErr != nil && !os.IsNotExist(removeErr) {
+				Logger.Errorw("Could not remove empty episode file: "+item.DownloadPath, "error", removeErr)
+			}
+			SetPodcastItemAsNotDownloaded(item.ID, db.NotDownloaded)
 		}
 	}
 	return nil
@@ -613,9 +639,12 @@ func DownloadSingleEpisode(podcastItemId string) error {
 
 	url, err := Download(podcastItem.FileURL, podcastItem.Title, podcastItem.Podcast.Title, GetPodcastPrefix(&podcastItem, setting))
 
-	if err != nil {
-		fmt.Println(err.Error())
-		return err
+	if !episodeDownloadSucceeded(url, err) {
+		if err != nil {
+			fmt.Println(err.Error())
+			return err
+		}
+		return errors.New("Download path empty")
 	}
 	err = SetPodcastItemAsDownloaded(podcastItem.ID, url)
 
