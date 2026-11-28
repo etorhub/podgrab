@@ -153,7 +153,7 @@ func TestComponentStaysWithin255Bytes(t *testing.T) {
 func TestUniqueLongNameOmitsHash(t *testing.T) {
 	title := strings.Repeat("b", 300)
 	plain := plainEpisodeFileName(title, "item", "", ".mp3")
-	got := episodeFileName(title, "item", "", ".mp3", nil, true, "")
+	got := episodeFileName(title, "item", "", ".mp3", nil)
 	if got != plain {
 		t.Fatalf("unique file on disk = %q, want %q", got, plain)
 	}
@@ -169,8 +169,8 @@ func TestSharedPlainNamesGetStableSuffixes(t *testing.T) {
 		t.Fatalf("truncation did not collide: %q vs %q", firstPlain, secondPlain)
 	}
 
-	first := episodeFileName(firstTitle, "item-1", "", ".mp3", []string{secondPlain}, false, "")
-	second := episodeFileName(secondTitle, "item-2", "", ".mp3", []string{firstPlain}, false, "")
+	first := episodeFileName(firstTitle, "item-1", "", ".mp3", []string{secondPlain})
+	second := episodeFileName(secondTitle, "item-2", "", ".mp3", []string{firstPlain})
 	if first == second || first == firstPlain || second == secondPlain {
 		t.Fatalf("names = %q %q plain %q", first, second, firstPlain)
 	}
@@ -179,13 +179,13 @@ func TestSharedPlainNamesGetStableSuffixes(t *testing.T) {
 			t.Fatalf("bad name %q len=%d", name, len(name))
 		}
 	}
-	again := episodeFileName(firstTitle, "item-1", "", ".mp3", []string{secondPlain}, false, "")
+	again := episodeFileName(firstTitle, "item-1", "", ".mp3", []string{secondPlain})
 	if again != first {
 		t.Fatalf("suffix changed: %q vs %q", again, first)
 	}
 
-	helloQ := episodeFileName("Hello?", "item-1", "", ".mp3", []string{plainEpisodeFileName("Hello!", "item-2", "", ".mp3")}, false, "")
-	helloE := episodeFileName("Hello!", "item-2", "", ".mp3", []string{plainEpisodeFileName("Hello?", "item-1", "", ".mp3")}, false, "")
+	helloQ := episodeFileName("Hello?", "item-1", "", ".mp3", []string{plainEpisodeFileName("Hello!", "item-2", "", ".mp3")})
+	helloE := episodeFileName("Hello!", "item-2", "", ".mp3", []string{plainEpisodeFileName("Hello?", "item-1", "", ".mp3")})
 	if helloQ == helloE || helloQ == "Hello.mp3" || helloE == "Hello.mp3" {
 		t.Fatalf("sanitized collision = %q %q", helloQ, helloE)
 	}
@@ -197,8 +197,8 @@ func TestDuplicateTitlesGetDifferentSuffixes(t *testing.T) {
 	if plain != other {
 		t.Fatalf("same title did not share a plain name: %q vs %q", plain, other)
 	}
-	first := episodeFileName("Hello", "item-1", "", ".mp3", []string{other}, false, "")
-	second := episodeFileName("Hello", "item-2", "", ".mp3", []string{plain}, false, "")
+	first := episodeFileName("Hello", "item-1", "", ".mp3", []string{other})
+	second := episodeFileName("Hello", "item-2", "", ".mp3", []string{plain})
 	if first == second || first == plain || second == plain {
 		t.Fatalf("names = %q %q plain %q", first, second, plain)
 	}
@@ -207,8 +207,8 @@ func TestDuplicateTitlesGetDifferentSuffixes(t *testing.T) {
 	}
 
 	prefix := strings.Repeat("p", 250)
-	longFirst := episodeFileName("Hello", "item-1", prefix, ".mp3", []string{plainEpisodeFileName("Hello", "item-2", prefix, ".mp3")}, false, "")
-	longSecond := episodeFileName("Hello", "item-2", prefix, ".mp3", []string{plainEpisodeFileName("Hello", "item-1", prefix, ".mp3")}, false, "")
+	longFirst := episodeFileName("Hello", "item-1", prefix, ".mp3", []string{plainEpisodeFileName("Hello", "item-2", prefix, ".mp3")})
+	longSecond := episodeFileName("Hello", "item-2", prefix, ".mp3", []string{plainEpisodeFileName("Hello", "item-1", prefix, ".mp3")})
 	if longFirst == longSecond || len(longFirst) > maxComponentBytes || len(longSecond) > maxComponentBytes {
 		t.Fatalf("long prefix names = %q %q", longFirst, longSecond)
 	}

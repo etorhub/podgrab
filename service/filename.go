@@ -57,6 +57,8 @@ func unsafeFileRune(r rune) bool {
 	}
 	switch r {
 	case '<', '>', ':', '"', '/', '\\', '|', '?', '*',
+		// '.' joins the previous sanitize.Name set [./]. "Dr. Who" is already
+		// stored as "Dr- Who", so leaving the dot would open a second folder.
 		'.', '!', '&', '_', '=', '#', '+':
 		return true
 	default:
@@ -199,20 +201,15 @@ func fitEpisodeComponent(prefixPart, stem, ext string, max int) string {
 	return prefixPart + stem + ext
 }
 
-// episodeFileName appends a short hash of the original title when the plain
-// name is shared with another episode, or when that path is already a different
-// file. A plain name that is unique and fits is returned unchanged.
-func episodeFileName(title, itemID, prefix, ext string, siblingPlain []string, plainExists bool, storedPath string) string {
+// episodeFileName appends a short hash when another episode in the show has the
+// same plain name. A plain name that is unique and fits is returned unchanged,
+// including when that file is already on disk, so the episode is not downloaded again.
+func episodeFileName(title, itemID, prefix, ext string, siblingPlain []string) string {
 	plain := plainEpisodeFileName(title, itemID, prefix, ext)
-	unique := !containsString(siblingPlain, plain)
-	fits := len(plain) <= maxComponentBytes
-	if unique && fits {
+	if len(plain) <= maxComponentBytes && !containsString(siblingPlain, plain) {
 		return plain
 	}
-	if !unique || (plainExists && storedPath != plain) {
-		return suffixedEpisodeFileName(title, itemID, prefix, ext)
-	}
-	return plain
+	return suffixedEpisodeFileName(title, itemID, prefix, ext)
 }
 
 func episodeNameSuffix(title, itemID string) string {

@@ -30,9 +30,7 @@ func Download(link, episodeTitle, podcastName, podcastID, itemID, prefix string)
 	if err != nil {
 		return "", err
 	}
-	plain := plainEpisodeFileName(episodeTitle, itemID, prefix, ext)
-	_, statErr := os.Stat(path.Join(folder, plain))
-	fileName := episodeFileName(episodeTitle, itemID, prefix, ext, siblings, statErr == nil, "")
+	fileName := episodeFileName(episodeTitle, itemID, prefix, ext, siblings)
 	return downloadToFile(link, path.Join(folder, fileName), true)
 }
 
