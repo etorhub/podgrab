@@ -560,6 +560,42 @@ func tagSavedEpisode(item *db.PodcastItem, path string) {
 	}
 }
 
+// downloadMissingEpisodesJob is shared with retagging so the two cannot run together.
+const downloadMissingEpisodesJob = "DownloadMissingEpisodes"
+
+// ErrRetagBusy is returned when a download or retag job already holds the lock.
+var ErrRetagBusy = errors.New("a download is already running")
+
+// StartRetagDownloadedEpisodes tags files already on disk.
+// It returns ErrRetagBusy when the download job is locked, and otherwise returns
+// before the library has been tagged.
+func StartRetagDownloadedEpisodes() error {
+	if db.GetLock(downloadMissingEpisodesJob).IsLocked() {
+		return ErrRetagBusy
+	}
+	db.Lock(downloadMissingEpisodesJob, 120)
+	go func() {
+		defer db.Unlock(downloadMissingEpisodesJob)
+		retagDownloadedEpisodes()
+	}()
+	return nil
+}
+
+func retagDownloadedEpisodes() {
+	items, err := db.GetAllPodcastItemsAlreadyDownloaded()
+	if err != nil {
+		Logger.Errorw("Could not list episodes to tag", "error", err)
+		return
+	}
+	for i := range *items {
+		item := &(*items)[i]
+		if strings.TrimSpace(item.DownloadPath) == "" {
+			continue
+		}
+		tagSavedEpisode(item, item.DownloadPath)
+	}
+}
+
 // downloadEpisodeFile keeps a stored DownloadPath. A new name is computed only
 // when the item does not have one yet.
 func downloadEpisodeFile(item *db.PodcastItem, prefix string) (string, error) {
@@ -570,13 +606,12 @@ func downloadEpisodeFile(item *db.PodcastItem, prefix string) (string, error) {
 }
 
 func DownloadMissingEpisodes() error {
-	const JOB_NAME = "DownloadMissingEpisodes"
-	lock := db.GetLock(JOB_NAME)
+	lock := db.GetLock(downloadMissingEpisodesJob)
 	if lock.IsLocked() {
-		fmt.Println(JOB_NAME + " is locked")
+		fmt.Println(downloadMissingEpisodesJob + " is locked")
 		return nil
 	}
-	db.Lock(JOB_NAME, 120)
+	db.Lock(downloadMissingEpisodesJob, 120)
 	setting := db.GetOrCreateSetting()
 
 	data, err := db.GetAllPodcastItemsToBeDownloaded()
@@ -608,7 +643,7 @@ func DownloadMissingEpisodes() error {
 		}
 	}
 	wg.Wait()
-	db.Unlock(JOB_NAME)
+	db.Unlock(downloadMissingEpisodesJob)
 	return nil
 }
 func CheckMissingFiles() error {

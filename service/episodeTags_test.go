@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -104,6 +105,117 @@ func TestDownloadSingleEpisodeTagsWithoutCover(t *testing.T) {
 	assertAudioSuffix(t, item.DownloadPath, audio)
 }
 
+func TestRetagDownloadedEpisodesDoesNotDownload(t *testing.T) {
+	setupServiceTest(t)
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		http.Error(w, "no", http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
+	podcast := db.Podcast{Title: "The Show", Author: "Guest Name", URL: "https://example.com/show"}
+	if err := db.CreatePodcast(&podcast); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "episode.mp3")
+	if err := os.WriteFile(path, []byte("already-on-disk"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	seedArtist(t, path, "Various Artists")
+	item := db.PodcastItem{
+		PodcastID:      podcast.ID,
+		Title:          "Real title",
+		FileURL:        srv.URL + "/episode.mp3",
+		PubDate:        time.Date(2024, 3, 15, 12, 0, 0, 0, time.UTC),
+		DownloadStatus: db.Downloaded,
+		DownloadPath:   path,
+	}
+	if err := db.CreatePodcastItem(&item); err != nil {
+		t.Fatal(err)
+	}
+	skipped := db.PodcastItem{
+		PodcastID:      podcast.ID,
+		Title:          "No file",
+		FileURL:        srv.URL + "/missing.mp3",
+		DownloadStatus: db.Downloaded,
+	}
+	if err := db.CreatePodcastItem(&skipped); err != nil {
+		t.Fatal(err)
+	}
+	badPath := filepath.Join(t.TempDir(), "bad.m4a")
+	if err := os.WriteFile(badPath, []byte("not-an-mp4"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	bad := db.PodcastItem{
+		PodcastID:      podcast.ID,
+		Title:          "Bad",
+		FileURL:        srv.URL + "/bad.m4a",
+		DownloadStatus: db.Downloaded,
+		DownloadPath:   badPath,
+	}
+	if err := db.CreatePodcastItem(&bad); err != nil {
+		t.Fatal(err)
+	}
+
+	retagDownloadedEpisodes()
+
+	if hits != 0 {
+		t.Fatalf("downloads = %d", hits)
+	}
+	item = mustItem(t, item.ID)
+	if item.DownloadStatus != db.Downloaded || item.DownloadPath != path {
+		t.Fatalf("status=%d path=%q", item.DownloadStatus, item.DownloadPath)
+	}
+	got := readEpisodeTag(t, path)
+	if got.title != "Real title" || got.album != "The Show" || got.artist != "The Show" || got.albumArtist != "The Show" {
+		t.Fatalf("tag = %+v", got)
+	}
+	if got.date != "2024-03-15" || got.genre != "Podcast" {
+		t.Fatalf("tag = %+v", got)
+	}
+	bad = mustItem(t, bad.ID)
+	if bad.DownloadStatus != db.Downloaded || bad.DownloadPath != badPath {
+		t.Fatalf("bad status=%d path=%q", bad.DownloadStatus, bad.DownloadPath)
+	}
+	badData, err := os.ReadFile(badPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(badData) != "not-an-mp4" {
+		t.Fatalf("bad body = %q", badData)
+	}
+	assertAudioSuffix(t, path, "already-on-disk")
+}
+
+func TestStartRetagRespectsDownloadLock(t *testing.T) {
+	setupServiceTest(t)
+	path := filepath.Join(t.TempDir(), "episode.mp3")
+	if err := os.WriteFile(path, []byte("already-on-disk"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	podcast := db.Podcast{Title: "The Show", URL: "https://example.com/show"}
+	if err := db.CreatePodcast(&podcast); err != nil {
+		t.Fatal(err)
+	}
+	item := db.PodcastItem{
+		PodcastID:      podcast.ID,
+		Title:          "Real title",
+		DownloadStatus: db.Downloaded,
+		DownloadPath:   path,
+	}
+	if err := db.CreatePodcastItem(&item); err != nil {
+		t.Fatal(err)
+	}
+	db.Lock(downloadMissingEpisodesJob, 120)
+	if err := StartRetagDownloadedEpisodes(); !errors.Is(err, ErrRetagBusy) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := readEpisodeTag(t, path); got.title != "" {
+		t.Fatalf("title = %q", got.title)
+	}
+}
+
 func TestDownloadKeepsUntaggableFile(t *testing.T) {
 	setupServiceTest(t)
 	const oggBody = "ogg-bytes"
@@ -174,6 +286,20 @@ type episodeTag struct {
 	track       string
 	genre       string
 	picture     []byte
+}
+
+func seedArtist(t *testing.T, path, artist string) {
+	t.Helper()
+	tag, err := id3v2.Open(path, id3v2.Options{Parse: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tag.Close()
+	tag.SetArtist(artist)
+	tag.SetAlbum("Wrong album")
+	if err := tag.Save(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func readEpisodeTag(t *testing.T, path string) episodeTag {
