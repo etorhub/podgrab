@@ -46,7 +46,7 @@ func unmarshalXML(data []byte, v interface{}) error {
 	return decoder.Decode(v)
 }
 
-//FetchURL is
+// FetchURL is
 func FetchURL(url string) (model.PodcastData, []byte, error) {
 	body, err := makeQuery(url)
 	if err != nil {
@@ -242,7 +242,7 @@ func AddPodcast(url string) (db.Podcast, error) {
 		}
 
 		err = db.CreatePodcast(&podcast)
-		go DownloadPodcastCoverImage(podcast.Image, podcast.Title)
+		go DownloadPodcastCoverImage(podcast.Image, podcast.Title, podcast.ID)
 		if setting.GenerateNFOFile {
 			go CreateNfoFile(&podcast)
 		}
@@ -429,7 +429,7 @@ func downloadImageLocally(podcastItemId string) error {
 		return err
 	}
 
-	path, err := DownloadImage(podcastItem.Image, podcastItem.ID, podcastItem.Podcast.Title)
+	path, err := DownloadImage(podcastItem.Image, podcastItem.ID, podcastItem.Podcast.Title, podcastItem.PodcastID)
 	if err != nil {
 		return err
 	}
@@ -548,7 +548,7 @@ func DownloadMissingEpisodes() error {
 		wg.Add(1)
 		go func(item db.PodcastItem, setting db.Setting) {
 			defer wg.Done()
-			url, err := Download(item.FileURL, item.Title, item.Podcast.Title, GetPodcastPrefix(&item, &setting))
+			url, err := Download(item.FileURL, item.Title, item.Podcast.Title, item.PodcastID, item.ID, GetPodcastPrefix(&item, &setting))
 			if !episodeDownloadSucceeded(url, err) {
 				if err != nil {
 					Logger.Errorw("Episode download failed: "+item.Title, "error", err)
@@ -637,7 +637,7 @@ func DownloadSingleEpisode(podcastItemId string) error {
 	setting := db.GetOrCreateSetting()
 	SetPodcastItemAsQueuedForDownload(podcastItemId)
 
-	url, err := Download(podcastItem.FileURL, podcastItem.Title, podcastItem.Podcast.Title, GetPodcastPrefix(&podcastItem, setting))
+	url, err := Download(podcastItem.FileURL, podcastItem.Title, podcastItem.Podcast.Title, podcastItem.PodcastID, podcastItem.ID, GetPodcastPrefix(&podcastItem, setting))
 
 	if !episodeDownloadSucceeded(url, err) {
 		if err != nil {
@@ -741,7 +741,7 @@ func DeletePodcast(id string, deleteFiles bool) error {
 	// Keep Files leaves the show directory in place, including files this app
 	// did not create.
 	if removeDirectory {
-		err = deletePodcastFolder(podcast.Title)
+		err = deletePodcastFolder(podcast.ID, podcast.Title)
 		if err != nil {
 			return err
 		}
@@ -762,12 +762,12 @@ func anotherPodcastUsesDirectory(id, title string) (bool, error) {
 	if err := db.GetAllPodcasts(&podcasts, ""); err != nil {
 		return false, err
 	}
-	directory := podcastDirectory(title)
+	directory := podcastDirectory(title, id)
 	for _, other := range podcasts {
 		if other.ID == id {
 			continue
 		}
-		if podcastDirectory(other.Title) == directory {
+		if podcastDirectory(other.Title, other.ID) == directory {
 			return true, nil
 		}
 	}

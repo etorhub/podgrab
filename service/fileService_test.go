@@ -35,20 +35,20 @@ func setupServiceTest(t *testing.T) {
 }
 
 func episodeFilePath(link, title, podcast, prefix string) string {
-	fileName := getFileName(link, title, ".mp3")
+	fileName := getFileName(link, title, "", ".mp3")
 	if prefix != "" {
 		fileName = prefix + "-" + fileName
 	}
-	return path.Join(createDataFolderIfNotExists(podcast), fileName)
+	return path.Join(createDataFolderIfNotExists(podcast, ""), fileName)
 }
 
 func coverFilePath(link, podcast string) string {
-	return path.Join(createDataFolderIfNotExists(podcast), getFileName(link, "folder", ".jpg"))
+	return path.Join(createDataFolderIfNotExists(podcast, ""), getFileName(link, "folder", "", ".jpg"))
 }
 
 func episodeImagePath(link, episodeID, podcast string) string {
-	folder := createDataFolderIfNotExists(podcast)
-	return path.Join(createFolder("images", folder), getFileName(link, episodeID, ".jpg"))
+	folder := createDataFolderIfNotExists(podcast, "")
+	return path.Join(createFolder("images", folder), getFileName(link, episodeID, episodeID, ".jpg"))
 }
 
 func assertNoTempDownloads(t *testing.T) {
@@ -109,7 +109,7 @@ func TestDownloadEpisodeResponses(t *testing.T) {
 
 			link := srv.URL + "/episode.mp3"
 			dest := episodeFilePath(link, tc.name, "Show "+tc.name, "")
-			got, err := Download(link, tc.name, "Show "+tc.name, "")
+			got, err := Download(link, tc.name, "Show "+tc.name, "", "", "")
 			if tc.wantOK {
 				if err != nil {
 					t.Fatal(err)
@@ -155,7 +155,7 @@ func TestDownloadAcceptsMissingContentType(t *testing.T) {
 	t.Cleanup(func() { httpClient = original })
 
 	link := srv.URL + "/episode.mp3"
-	got, err := Download(link, "Episode", "Show", "")
+	got, err := Download(link, "Episode", "Show", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestDownloadReplacesZeroByteFile(t *testing.T) {
 	if err := os.WriteFile(dest, nil, 0644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Download(link, "Episode", "Show", "")
+	got, err := Download(link, "Episode", "Show", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestDownloadKeepsExistingFile(t *testing.T) {
 	if err := os.WriteFile(dest, []byte("already-there"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Download(link, "Episode", "Show", "")
+	got, err := Download(link, "Episode", "Show", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestDownloadFollowsRedirectToFinalResponse(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	got, err := Download(srv.URL+"/go.mp3", "Redirected", "Show", "")
+	got, err := Download(srv.URL+"/go.mp3", "Redirected", "Show", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestDownloadFollowsRedirectToFinalResponse(t *testing.T) {
 	}
 
 	gone := episodeFilePath(srv.URL+"/gone.mp3", "Missing", "Show", "")
-	if _, err := Download(srv.URL+"/gone.mp3", "Missing", "Show", ""); err == nil {
+	if _, err := Download(srv.URL+"/gone.mp3", "Missing", "Show", "", "", ""); err == nil {
 		t.Fatal("expected redirect to 404 to fail")
 	}
 	assertAbsent(t, gone)
@@ -313,7 +313,7 @@ func TestDownloadUsesInjectableClient(t *testing.T) {
 	t.Cleanup(func() { httpClient = original })
 
 	dest := episodeFilePath(srv.URL+"/start.mp3", "Episode", "Show", "")
-	if _, err := Download(srv.URL+"/start.mp3", "Episode", "Show", ""); err == nil {
+	if _, err := Download(srv.URL+"/start.mp3", "Episode", "Show", "", "", ""); err == nil {
 		t.Fatal("expected the injected client to stop on the redirect")
 	}
 	assertAbsent(t, dest)
@@ -350,10 +350,10 @@ func TestImageDownloadRejectsFailedResponses(t *testing.T) {
 			var dest string
 			if strings.HasPrefix(tc.name, "cover") {
 				dest = coverFilePath(srv.URL+"/folder.jpg", tc.name)
-				got, err = DownloadPodcastCoverImage(srv.URL+"/folder.jpg", tc.name)
+				got, err = DownloadPodcastCoverImage(srv.URL+"/folder.jpg", tc.name, "")
 			} else {
 				dest = episodeImagePath(srv.URL+"/image.jpg", "episode-1", tc.name)
-				got, err = DownloadImage(srv.URL+"/image.jpg", "episode-1", tc.name)
+				got, err = DownloadImage(srv.URL+"/image.jpg", "episode-1", tc.name, "")
 			}
 			if tc.wantOK {
 				if err != nil {
