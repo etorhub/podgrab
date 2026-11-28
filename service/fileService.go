@@ -374,13 +374,18 @@ func createDataFolderIfNotExists(folder string) string {
 	dataPath := os.Getenv("DATA")
 	return createFolder(folder, dataPath)
 }
+
+// podcastDirectory is the show folder downloads use: DATA plus the sanitized title.
+func podcastDirectory(title string) string {
+	return path.Join(os.Getenv("DATA"), cleanFileName(title))
+}
 func createConfigFolderIfNotExists(folder string) string {
 	dataPath := os.Getenv("CONFIG")
 	return createFolder(folder, dataPath)
 }
 
 func deletePodcastFolder(folder string) error {
-	return os.RemoveAll(createDataFolderIfNotExists(folder))
+	return os.RemoveAll(podcastDirectory(folder))
 }
 
 func getFileName(link string, title string, defaultExtension string) string {

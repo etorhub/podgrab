@@ -707,6 +707,19 @@ func DeletePodcast(id string, deleteFiles bool) error {
 	if err != nil {
 		return err
 	}
+
+	// Decide before deleting anything. A failed lookup must not remove episode
+	// rows and then leave the podcast in place, and a shared directory must
+	// survive even when this show's own files are deleted.
+	removeDirectory := false
+	if deleteFiles {
+		shared, sharedErr := anotherPodcastUsesDirectory(id, podcast.Title)
+		if sharedErr != nil {
+			return sharedErr
+		}
+		removeDirectory = !shared
+	}
+
 	var podcastItems []db.PodcastItem
 
 	err = db.GetAllPodcastItemsByPodcastId(id, &podcastItems)
@@ -725,9 +738,13 @@ func DeletePodcast(id string, deleteFiles bool) error {
 
 	}
 
-	err = deletePodcastFolder(podcast.Title)
-	if err != nil {
-		return err
+	// Keep Files leaves the show directory in place, including files this app
+	// did not create.
+	if removeDirectory {
+		err = deletePodcastFolder(podcast.Title)
+		if err != nil {
+			return err
+		}
 	}
 
 	err = db.DeletePodcastById(id)
@@ -737,6 +754,26 @@ func DeletePodcast(id string, deleteFiles bool) error {
 	return nil
 
 }
+
+// anotherPodcastUsesDirectory reports whether a different podcast stores its
+// episodes in the same show directory as title.
+func anotherPodcastUsesDirectory(id, title string) (bool, error) {
+	var podcasts []db.Podcast
+	if err := db.GetAllPodcasts(&podcasts, ""); err != nil {
+		return false, err
+	}
+	directory := podcastDirectory(title)
+	for _, other := range podcasts {
+		if other.ID == id {
+			continue
+		}
+		if podcastDirectory(other.Title) == directory {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func DeleteTag(id string) error {
 	db.UntagAllByTagId(id)
 	err := db.DeleteTagById(id)
