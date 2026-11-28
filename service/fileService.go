@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/ioutil"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -26,47 +27,12 @@ func Download(link string, episodeTitle string, podcastName string, prefix strin
 	if link == "" {
 		return "", errors.New("Download path empty")
 	}
-	client := httpClient()
-
-	req, err := getRequest(link)
-	if err != nil {
-		Logger.Errorw("Error creating request: "+link, err)
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		Logger.Errorw("Error getting response: "+link, err)
-		return "", err
-	}
-
 	fileName := getFileName(link, episodeTitle, ".mp3")
 	if prefix != "" {
 		fileName = fmt.Sprintf("%s-%s", prefix, fileName)
 	}
 	folder := createDataFolderIfNotExists(podcastName)
-	finalPath := path.Join(folder, fileName)
-
-	if _, err := os.Stat(finalPath); !os.IsNotExist(err) {
-		changeOwnership(finalPath)
-		return finalPath, nil
-	}
-
-	file, err := os.Create(finalPath)
-	if err != nil {
-		Logger.Errorw("Error creating file"+link, err)
-		return "", err
-	}
-	defer resp.Body.Close()
-	_, erra := io.Copy(file, resp.Body)
-	//fmt.Println(size)
-	defer file.Close()
-	if erra != nil {
-		Logger.Errorw("Error saving file"+link, err)
-		return "", erra
-	}
-	changeOwnership(finalPath)
-	return finalPath, nil
-
+	return downloadToFile(link, path.Join(folder, fileName), true)
 }
 
 func GetPodcastLocalImagePath(link string, podcastName string) string {
@@ -107,88 +73,123 @@ func DownloadPodcastCoverImage(link string, podcastName string) (string, error) 
 	if link == "" {
 		return "", errors.New("Download path empty")
 	}
-	client := httpClient()
-	req, err := getRequest(link)
-	if err != nil {
-		Logger.Errorw("Error creating request: "+link, err)
-		return "", err
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		Logger.Errorw("Error getting response: "+link, err)
-		return "", err
-	}
-
 	fileName := getFileName(link, "folder", ".jpg")
 	folder := createDataFolderIfNotExists(podcastName)
-
-	finalPath := path.Join(folder, fileName)
-	if _, err := os.Stat(finalPath); !os.IsNotExist(err) {
-		changeOwnership(finalPath)
-		return finalPath, nil
-	}
-
-	file, err := os.Create(finalPath)
-	if err != nil {
-		Logger.Errorw("Error creating file"+link, err)
-		return "", err
-	}
-	defer resp.Body.Close()
-	_, erra := io.Copy(file, resp.Body)
-	//fmt.Println(size)
-	defer file.Close()
-	if erra != nil {
-		Logger.Errorw("Error saving file"+link, err)
-		return "", erra
-	}
-	changeOwnership(finalPath)
-	return finalPath, nil
+	return downloadToFile(link, path.Join(folder, fileName), false)
 }
 
 func DownloadImage(link string, episodeId string, podcastName string) (string, error) {
 	if link == "" {
 		return "", errors.New("Download path empty")
 	}
+	fileName := getFileName(link, episodeId, ".jpg")
+	folder := createDataFolderIfNotExists(podcastName)
+	imageFolder := createFolder("images", folder)
+	return downloadToFile(link, path.Join(imageFolder, fileName), false)
+}
+
+// downloadToFile stores the response at finalPath.
+// An existing non-empty file is left in place. A zero-byte file is removed and fetched again.
+// The body is written to a temporary file in the destination directory and renamed onto
+// finalPath only after the checks pass, so a failed attempt leaves nothing at finalPath.
+// rejectTextBody is set for episodes: text/html and text/plain are error pages, not audio.
+func downloadToFile(link string, finalPath string, rejectTextBody bool) (string, error) {
+	if kept, ok, err := existingDownload(finalPath); err != nil {
+		return "", err
+	} else if ok {
+		return kept, nil
+	}
+
 	client := httpClient()
 	req, err := getRequest(link)
 	if err != nil {
 		Logger.Errorw("Error creating request: "+link, err)
 		return "", err
 	}
-
 	resp, err := client.Do(req)
 	if err != nil {
 		Logger.Errorw("Error getting response: "+link, err)
 		return "", err
 	}
+	defer resp.Body.Close()
 
-	fileName := getFileName(link, episodeId, ".jpg")
-	folder := createDataFolderIfNotExists(podcastName)
-	imageFolder := createFolder("images", folder)
-	finalPath := path.Join(imageFolder, fileName)
-
-	if _, err := os.Stat(finalPath); !os.IsNotExist(err) {
-		changeOwnership(finalPath)
-		return finalPath, nil
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		err := fmt.Errorf("download failed: status %s", resp.Status)
+		Logger.Errorw(err.Error() + ": " + link)
+		return "", err
+	}
+	if rejectTextBody && rejectedTextContent(resp.Header.Get("Content-Type")) {
+		err := fmt.Errorf("download failed: content type %s", resp.Header.Get("Content-Type"))
+		Logger.Errorw(err.Error() + ": " + link)
+		return "", err
 	}
 
-	file, err := os.Create(finalPath)
+	tmp, err := os.CreateTemp(filepath.Dir(finalPath), ".podgrab-download-*")
 	if err != nil {
 		Logger.Errorw("Error creating file"+link, err)
 		return "", err
 	}
-	defer resp.Body.Close()
-	_, erra := io.Copy(file, resp.Body)
-	//fmt.Println(size)
-	defer file.Close()
-	if erra != nil {
+	tmpName := tmp.Name()
+	success := false
+	defer func() {
+		tmp.Close()
+		if !success {
+			os.Remove(tmpName)
+		}
+	}()
+
+	written, err := io.Copy(tmp, resp.Body)
+	if err != nil {
 		Logger.Errorw("Error saving file"+link, err)
-		return "", erra
+		return "", err
 	}
+	if written == 0 {
+		err := errors.New("download failed: empty body")
+		Logger.Errorw(err.Error() + ": " + link)
+		return "", err
+	}
+	// Match os.Create's mode. CreateTemp uses 0600, which a media scanner running as another user cannot read.
+	if err := tmp.Chmod(0644); err != nil {
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmpName, finalPath); err != nil {
+		return "", err
+	}
+	success = true
 	changeOwnership(finalPath)
 	return finalPath, nil
+}
 
+func existingDownload(finalPath string) (string, bool, error) {
+	info, err := os.Stat(finalPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if info.Size() == 0 {
+		if err := os.Remove(finalPath); err != nil {
+			return "", false, err
+		}
+		return "", false, nil
+	}
+	changeOwnership(finalPath)
+	return finalPath, true, nil
+}
+
+func rejectedTextContent(contentType string) bool {
+	if contentType == "" {
+		return false
+	}
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return false
+	}
+	return mediaType == "text/html" || mediaType == "text/plain"
 }
 func changeOwnership(path string) {
 	uid, err1 := strconv.Atoi(os.Getenv("PUID"))
@@ -333,15 +334,15 @@ func addFileToTarWriter(filePath string, tarWriter *tar.Writer) error {
 
 	return nil
 }
-func httpClient() *http.Client {
-	client := http.Client{
+
+// httpClient is the factory used for episode and image downloads.
+// Tests replace it so a failed response can be served without calling the network.
+var httpClient = func() *http.Client {
+	return &http.Client{
 		CheckRedirect: func(r *http.Request, via []*http.Request) error {
-			//	r.URL.Opaque = r.URL.Path
 			return nil
 		},
 	}
-
-	return &client
 }
 
 func getRequest(url string) (*http.Request, error) {
