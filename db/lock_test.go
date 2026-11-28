@@ -4,6 +4,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestTryLockAllowsOneHolder(t *testing.T) {
@@ -61,6 +62,34 @@ func TestTryLockHasOneWinner(t *testing.T) {
 	wg.Wait()
 	if wins.Load() != 1 {
 		t.Fatalf("wins = %d", wins.Load())
+	}
+}
+
+func TestEpisodeNumbersStayUniqueWhenDatesMatch(t *testing.T) {
+	setupDBTest(t)
+	podcast := Podcast{Title: "The Show", URL: "https://example.com/show"}
+	if err := CreatePodcast(&podcast); err != nil {
+		t.Fatal(err)
+	}
+	when := time.Date(2024, 3, 15, 12, 0, 0, 0, time.UTC)
+	first := PodcastItem{PodcastID: podcast.ID, Title: "One", PubDate: when}
+	second := PodcastItem{PodcastID: podcast.ID, Title: "Two", PubDate: when}
+	if err := CreatePodcastItem(&first); err != nil {
+		t.Fatal(err)
+	}
+	if err := CreatePodcastItem(&second); err != nil {
+		t.Fatal(err)
+	}
+	firstNumber, err := GetEpisodeNumber(first.ID, podcast.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondNumber, err := GetEpisodeNumber(second.ID, podcast.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstNumber == secondNumber || firstNumber < 1 || secondNumber < 1 {
+		t.Fatalf("numbers = %d and %d", firstNumber, secondNumber)
 	}
 }
 

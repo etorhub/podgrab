@@ -529,9 +529,17 @@ func episodeDownloadSucceeded(path string, err error) bool {
 	return err == nil && path != ""
 }
 
+// episodeTagMu keeps a single-episode download from rewriting a file while a
+// batch download or a retag is writing tags. Those two jobs share the download
+// lock. A single download does not take that lock: holding it would make the
+// batch job skip every episode.
+var episodeTagMu sync.Mutex
+
 // tagSavedEpisode writes Plex tags after the audio file is on disk.
 // A failure is logged and does not change the download result.
 func tagSavedEpisode(item *db.PodcastItem, path string) {
+	episodeTagMu.Lock()
+	defer episodeTagMu.Unlock()
 	episode := tags.Episode{
 		Title:       item.Title,
 		Album:       item.Podcast.Title,
@@ -564,7 +572,7 @@ func tagSavedEpisode(item *db.PodcastItem, path string) {
 const downloadMissingEpisodesJob = "DownloadMissingEpisodes"
 
 // ErrRetagBusy is returned when a download or retag job already holds the lock.
-var ErrRetagBusy = errors.New("a download is already running")
+var ErrRetagBusy = errors.New("a download or retag is already running")
 
 // StartRetagDownloadedEpisodes tags files already on disk.
 // It returns ErrRetagBusy when the download job is locked, and otherwise returns
@@ -729,6 +737,7 @@ func DownloadSingleEpisode(podcastItemId string) error {
 		}
 		return errors.New("Download path empty")
 	}
+	// tagSavedEpisode holds episodeTagMu for the rewrite, so this cannot overlap a retag.
 	tagSavedEpisode(&podcastItem, url)
 	err = SetPodcastItemAsDownloaded(podcastItem.ID, url)
 

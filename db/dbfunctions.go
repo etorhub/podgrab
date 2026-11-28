@@ -254,7 +254,7 @@ func GetEpisodeNumber(podcastItemId, podcastId string) (int, error) {
 	row := DB.Raw(`;With cte as(
 		SELECT 
 			id, 
-			RANK() OVER (ORDER BY pub_date) as sequence 
+			ROW_NUMBER() OVER (ORDER BY pub_date, id) as sequence 
 		FROM 
 			podcast_items
 		WHERE
