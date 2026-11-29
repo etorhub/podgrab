@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/TheHippo/podcastindex"
@@ -687,6 +688,7 @@ func DownloadMissingEpisodes() error {
 	if err != nil {
 		return err
 	}
+	var saved int32
 	var wg sync.WaitGroup
 	for index, item := range *data {
 		if ctx.Err() != nil {
@@ -703,6 +705,7 @@ func DownloadMissingEpisodes() error {
 				return
 			}
 			tagSavedEpisode(&item, url)
+			atomic.AddInt32(&saved, 1)
 			if err := SetPodcastItemAsDownloaded(item.ID, url); err != nil {
 				Logger.Errorw("Could not mark episode downloaded: "+item.Title, "error", err)
 			}
@@ -713,6 +716,11 @@ func DownloadMissingEpisodes() error {
 		}
 	}
 	wg.Wait()
+	// The lease stays held until the files are tagged. Release it before the
+	// Plex request so a slow refresh does not block the next download or retag.
+	cancel()
+	db.UnlockToken(downloadMissingEpisodesJob, token)
+	notifyPlexAfterSavedEpisodes(int(atomic.LoadInt32(&saved)))
 	return nil
 }
 func CheckMissingFiles() error {
@@ -800,6 +808,7 @@ func DownloadSingleEpisode(podcastItemId string) error {
 	if setting.DownloadEpisodeImages {
 		downloadImageLocally(podcastItem.ID)
 	}
+	notifyPlexAfterSavedEpisodes(1)
 	return err
 }
 
@@ -1009,7 +1018,8 @@ func GetSearchFromPodcastIndex(pod *podcastindex.Podcast) *model.CommonSearchRes
 
 func UpdateSettings(downloadOnAdd bool, initialDownloadCount int, autoDownload bool,
 	appendDateToFileName bool, appendEpisodeNumberToFileName bool, darkMode bool, downloadEpisodeImages bool,
-	generateNFOFile bool, dontDownloadDeletedFromDisk bool, baseUrl string, maxDownloadConcurrency int, userAgent string) error {
+	generateNFOFile bool, dontDownloadDeletedFromDisk bool, baseUrl string, maxDownloadConcurrency int, userAgent string,
+	plexBaseURL string, plexToken string, plexSectionID string) error {
 	setting := db.GetOrCreateSetting()
 
 	setting.AutoDownload = autoDownload
@@ -1024,6 +1034,9 @@ func UpdateSettings(downloadOnAdd bool, initialDownloadCount int, autoDownload b
 	setting.BaseUrl = baseUrl
 	setting.MaxDownloadConcurrency = maxDownloadConcurrency
 	setting.UserAgent = userAgent
+	setting.PlexBaseURL = strings.TrimRight(strings.TrimSpace(plexBaseURL), "/")
+	setting.PlexToken = strings.TrimSpace(plexToken)
+	setting.PlexSectionID = strings.TrimSpace(plexSectionID)
 
 	return db.UpdateSettings(setting)
 }

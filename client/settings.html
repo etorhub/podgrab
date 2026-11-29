@@ -112,6 +112,18 @@
             <span class="label-body">The <code>User-Agent</code> header used when downloading podcasts</span>
             <input type="text" class="u-full-width" name="userAgent" v-model="userAgent">
         </label>
+        <label for="plexBaseURL">
+            <span class="label-body">Plex base URL, with no trailing path (for example http://plex:32400). Leave this, the token, and the section id empty to skip the library refresh.</span>
+            <input type="url" class="u-full-width" name="plexBaseURL" v-model="plexBaseURL" autocomplete="off">
+        </label>
+        <label for="plexToken">
+            <span class="label-body">Plex token</span>
+            <input type="password" class="u-full-width" name="plexToken" v-model="plexToken" autocomplete="off">
+        </label>
+        <label for="plexSectionID">
+            <span class="label-body">Plex music library section id</span>
+            <input type="text" class="u-full-width" name="plexSectionID" v-model="plexSectionID" inputmode="numeric" autocomplete="off">
+        </label>
       
         <input type="submit" value="Save" class="button">
     </form>
@@ -196,6 +208,9 @@ var app = new Vue({
             baseUrl:self.baseUrl,
             maxDownloadConcurrency:self.maxDownloadConcurrency,
             userAgent:self.userAgent,
+            plexBaseURL:self.plexBaseURL,
+            plexToken:self.plexToken,
+            plexSectionID:self.plexSectionID,
         })
         .then(function(response){
             Vue.toasted.show('Settings saved successfully.' ,{
@@ -262,9 +277,12 @@ var app = new Vue({
     downloadEpisodeImages:{{.setting.DownloadEpisodeImages }},
     generateNFOFile:{{ .setting.GenerateNFOFile }},
     dontDownloadDeletedFromDisk:{{ .setting.DontDownloadDeletedFromDisk }},
-    baseUrl: {{ .setting.BaseUrl }},
+    baseUrl: "{{ .setting.BaseUrl }}",
     maxDownloadConcurrency:{{ .setting.MaxDownloadConcurrency }},
-    userAgent:{{ .setting.UserAgent}},
+    userAgent: "{{ .setting.UserAgent }}",
+    plexBaseURL: "{{ .setting.PlexBaseURL }}",
+    plexToken: "{{ .setting.PlexToken }}",
+    plexSectionID: "{{ .setting.PlexSectionID }}",
   },
 
 })
