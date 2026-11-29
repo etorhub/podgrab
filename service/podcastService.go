@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/TheHippo/podcastindex"
@@ -552,6 +553,7 @@ func DownloadMissingEpisodes() error {
 	if err != nil {
 		return err
 	}
+	var saved int32
 	var wg sync.WaitGroup
 	for index, item := range *data {
 		wg.Add(1)
@@ -564,6 +566,7 @@ func DownloadMissingEpisodes() error {
 				}
 				return
 			}
+			atomic.AddInt32(&saved, 1)
 			if err := SetPodcastItemAsDownloaded(item.ID, url); err != nil {
 				Logger.Errorw("Could not mark episode downloaded: "+item.Title, "error", err)
 			}
@@ -575,6 +578,7 @@ func DownloadMissingEpisodes() error {
 	}
 	wg.Wait()
 	db.Unlock(JOB_NAME)
+	notifyPlexAfterSavedEpisodes(int(atomic.LoadInt32(&saved)))
 	return nil
 }
 func CheckMissingFiles() error {
@@ -660,6 +664,7 @@ func DownloadSingleEpisode(podcastItemId string) error {
 	if setting.DownloadEpisodeImages {
 		downloadImageLocally(podcastItem.ID)
 	}
+	notifyPlexAfterSavedEpisodes(1)
 	return err
 }
 
