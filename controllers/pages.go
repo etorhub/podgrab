@@ -33,6 +33,9 @@ type SettingModel struct {
 	BaseUrl                       string `form:"baseUrl" json:"baseUrl" query:"baseUrl"`
 	MaxDownloadConcurrency        int    `form:"maxDownloadConcurrency" json:"maxDownloadConcurrency" query:"maxDownloadConcurrency"`
 	UserAgent                     string `form:"userAgent" json:"userAgent" query:"userAgent"`
+	PlexBaseURL                   string `form:"plexBaseURL" json:"plexBaseURL" query:"plexBaseURL"`
+	PlexToken                     string `form:"plexToken" json:"plexToken" query:"plexToken"`
+	PlexSectionID                 string `form:"plexSectionID" json:"plexSectionID" query:"plexSectionID"`
 }
 
 var searchOptions = map[string]string{

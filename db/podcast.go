@@ -89,6 +89,9 @@ type Setting struct {
 	BaseUrl                       string
 	MaxDownloadConcurrency        int `gorm:"default:5"`
 	UserAgent                     string
+	PlexBaseURL                   string
+	PlexToken                     string
+	PlexSectionID                 string
 }
 type Migration struct {
 	Base
