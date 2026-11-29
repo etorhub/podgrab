@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -199,6 +200,19 @@ func SettingsPage(c *gin.Context) {
 		"diskStats": diskStats,
 	})
 
+}
+
+// RetagDownloadedEpisodes starts a background retag of files already on disk.
+func RetagDownloadedEpisodes(c *gin.Context) {
+	if err := service.StartRetagDownloadedEpisodes(); err != nil {
+		if errors.Is(err, service.ErrRetagBusy) {
+			c.JSON(http.StatusConflict, gin.H{"message": err.Error()})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"message": "Tagging downloaded episodes"})
 }
 func BackupsPage(c *gin.Context) {
 

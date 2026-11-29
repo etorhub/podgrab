@@ -2,12 +2,14 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io/ioutil"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/TheHippo/podcastindex"
 	"github.com/akhilrex/podgrab/db"
+	"github.com/akhilrex/podgrab/internal/tags"
 	"github.com/akhilrex/podgrab/model"
 	"github.com/antchfx/xmlquery"
 	strip "github.com/grokify/html-strip-tags-go"
@@ -528,6 +531,115 @@ func episodeDownloadSucceeded(path string, err error) bool {
 	return err == nil && path != ""
 }
 
+// episodeTagMu keeps a single-episode download from rewriting a file while a
+// batch download or a retag is writing tags. Those two jobs share the download
+// lock. A single download does not take that lock: holding it would make the
+// batch job skip every episode.
+var episodeTagMu sync.Mutex
+
+// tagSavedEpisode writes Plex tags after the audio file is on disk.
+// A failure is logged and does not change the download result.
+func tagSavedEpisode(item *db.PodcastItem, path string) {
+	episodeTagMu.Lock()
+	defer episodeTagMu.Unlock()
+	episode := tags.Episode{
+		Title:       item.Title,
+		Album:       item.Podcast.Title,
+		AlbumArtist: item.Podcast.Title,
+		Artist:      item.Podcast.Title,
+		Genre:       "Podcast",
+	}
+	if !item.PubDate.IsZero() {
+		episode.Date = item.PubDate.Format("2006-01-02")
+	}
+	seq, err := db.GetEpisodeNumber(item.ID, item.PodcastID)
+	if err != nil {
+		Logger.Errorw("Could not number episode: "+item.Title, "error", err)
+	} else {
+		episode.Track = seq
+	}
+	coverPath := filepath.Join(filepath.Dir(path), "folder.jpg")
+	picture, err := os.ReadFile(coverPath)
+	if err == nil {
+		episode.Picture = picture
+	} else if !os.IsNotExist(err) {
+		Logger.Errorw("Could not read cover: "+coverPath, "error", err)
+	}
+	if err := tags.Write(path, episode); err != nil {
+		Logger.Errorw("Could not tag episode: "+path, "error", err)
+	}
+}
+
+// downloadMissingEpisodesJob is shared with retagging so the two cannot run together.
+const downloadMissingEpisodesJob = "DownloadMissingEpisodes"
+
+// ErrRetagBusy is returned when a download or retag job already holds the lock.
+var ErrRetagBusy = errors.New("a download or retag is already running")
+
+// StartRetagDownloadedEpisodes tags files already on disk.
+// It returns ErrRetagBusy when the download job is locked, and otherwise returns
+// before the library has been tagged.
+func StartRetagDownloadedEpisodes() error {
+	token, ok, err := db.TryLock(downloadMissingEpisodesJob, 120)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrRetagBusy
+	}
+	go func() {
+		defer db.UnlockToken(downloadMissingEpisodesJob, token)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go holdJobLock(ctx, cancel, token)
+		retagDownloadedEpisodes(ctx)
+	}()
+	return nil
+}
+
+func retagDownloadedEpisodes(ctx context.Context) {
+	items, err := db.GetAllPodcastItemsAlreadyDownloaded()
+	if err != nil {
+		Logger.Errorw("Could not list episodes to tag", "error", err)
+		return
+	}
+	for i := range *items {
+		if ctx.Err() != nil {
+			Logger.Errorw("Stopped tagging because the download lock was lost")
+			return
+		}
+		item := &(*items)[i]
+		if strings.TrimSpace(item.DownloadPath) == "" {
+			continue
+		}
+		tagSavedEpisode(item, item.DownloadPath)
+	}
+}
+
+// holdJobLock refreshes the lease so a long run is not treated as a crashed job.
+// If the token no longer owns the lock, cancel stops the run that lost it.
+func holdJobLock(ctx context.Context, cancel context.CancelFunc, token string) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			ok, err := db.RenewLock(downloadMissingEpisodesJob, token, 120)
+			if err != nil {
+				Logger.Errorw("Could not renew the download lock", "error", err)
+				continue
+			}
+			if !ok {
+				Logger.Errorw("Lost the download lock")
+				cancel()
+				return
+			}
+		}
+	}
+}
+
 // downloadEpisodeFile keeps a stored DownloadPath. A new name is computed only
 // when the item does not have one yet.
 func downloadEpisodeFile(item *db.PodcastItem, prefix string) (string, error) {
@@ -537,14 +649,37 @@ func downloadEpisodeFile(item *db.PodcastItem, prefix string) (string, error) {
 	return Download(item.FileURL, item.Title, item.Podcast.Title, item.PodcastID, item.ID, prefix)
 }
 
+func waitForDownloadLock() (string, error) {
+	for {
+		token, ok, err := db.TryLock(downloadMissingEpisodesJob, 120)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return token, nil
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// downloadPending keeps a second cron tick from waiting behind the same lock.
+var downloadPending sync.Mutex
+
 func DownloadMissingEpisodes() error {
-	const JOB_NAME = "DownloadMissingEpisodes"
-	lock := db.GetLock(JOB_NAME)
-	if lock.IsLocked() {
-		fmt.Println(JOB_NAME + " is locked")
+	if !downloadPending.TryLock() {
+		fmt.Println(downloadMissingEpisodesJob + " skipped: a download is already waiting")
 		return nil
 	}
-	db.Lock(JOB_NAME, 120)
+	defer downloadPending.Unlock()
+
+	token, err := waitForDownloadLock()
+	if err != nil {
+		return err
+	}
+	defer db.UnlockToken(downloadMissingEpisodesJob, token)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go holdJobLock(ctx, cancel, token)
 	setting := db.GetOrCreateSetting()
 
 	data, err := db.GetAllPodcastItemsToBeDownloaded()
@@ -556,6 +691,9 @@ func DownloadMissingEpisodes() error {
 	var saved int32
 	var wg sync.WaitGroup
 	for index, item := range *data {
+		if ctx.Err() != nil {
+			break
+		}
 		wg.Add(1)
 		go func(item db.PodcastItem, setting db.Setting) {
 			defer wg.Done()
@@ -566,6 +704,7 @@ func DownloadMissingEpisodes() error {
 				}
 				return
 			}
+			tagSavedEpisode(&item, url)
 			atomic.AddInt32(&saved, 1)
 			if err := SetPodcastItemAsDownloaded(item.ID, url); err != nil {
 				Logger.Errorw("Could not mark episode downloaded: "+item.Title, "error", err)
@@ -577,7 +716,10 @@ func DownloadMissingEpisodes() error {
 		}
 	}
 	wg.Wait()
-	db.Unlock(JOB_NAME)
+	// The lease stays held until the files are tagged. Release it before the
+	// Plex request so a slow refresh does not block the next download or retag.
+	cancel()
+	db.UnlockToken(downloadMissingEpisodesJob, token)
 	notifyPlexAfterSavedEpisodes(int(atomic.LoadInt32(&saved)))
 	return nil
 }
@@ -659,6 +801,8 @@ func DownloadSingleEpisode(podcastItemId string) error {
 		}
 		return errors.New("Download path empty")
 	}
+	// tagSavedEpisode holds episodeTagMu for the rewrite, so this cannot overlap a retag.
+	tagSavedEpisode(&podcastItem, url)
 	err = SetPodcastItemAsDownloaded(podcastItem.ID, url)
 
 	if setting.DownloadEpisodeImages {

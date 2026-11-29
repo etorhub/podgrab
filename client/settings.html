@@ -142,6 +142,11 @@
             </tr>
         </table>
     </div>
+    <div class="row">
+        <h3>Episode tags</h3>
+        <p>Write the show name, episode title, date, and track number into files that are already downloaded.</p>
+        <button type="button" class="button" @click="retagEpisodes">Tag downloaded episodes</button>
+    </div>
 </div>
 </div>
 <hr>
@@ -236,6 +241,29 @@ var app = new Vue({
 
         })
           return false;
+      },
+      retagEpisodes:function(){
+        axios.post("/settings/retag")
+        .then(function(){
+            Vue.toasted.show('Tagging downloaded episodes.' ,{
+                theme: "bubble",
+                type: "success",
+                position: "top-right",
+                duration : 5000
+            })
+        })
+        .catch(function(error){
+            var message = "Could not start tagging.";
+            if (error.response && error.response.data && error.response.data.message) {
+                message = error.response.data.message;
+            }
+            Vue.toasted.show(message, {
+                theme: "bubble",
+                type: "error",
+                position: "top-right",
+                duration : 5000
+            })
+        })
       }
   },
   data: {

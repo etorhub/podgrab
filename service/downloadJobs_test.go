@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -108,7 +109,7 @@ func TestDownloadMissingEpisodesDoesNotMarkFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != audio {
+	if !bytes.HasSuffix(data, []byte(audio)) {
 		t.Fatalf("body = %q", data)
 	}
 	files := dataFiles(t)
@@ -152,7 +153,7 @@ func TestDownloadSingleEpisodeUsesSameSuccessRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != audio {
+	if !bytes.HasSuffix(data, []byte(audio)) {
 		t.Fatalf("body = %q", data)
 	}
 }
@@ -244,7 +245,7 @@ func TestLaterRunRetriesZeroByteDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != audio {
+	if !bytes.HasSuffix(data, []byte(audio)) {
 		t.Fatalf("body = %q", data)
 	}
 }
@@ -322,7 +323,7 @@ func TestDownloadReusesStoredPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != body {
+	if !bytes.HasSuffix(data, []byte(body)) {
 		t.Fatalf("body = %q", data)
 	}
 	computed := filepath.Join(podcastDirectory("Show", item.PodcastID), plainEpisodeFileName(title, item.ID, "", ".mp3"))
@@ -363,7 +364,7 @@ func TestDownloadSingleEpisodeReusesStoredPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != body {
+	if !bytes.HasSuffix(data, []byte(body)) {
 		t.Fatalf("body = %q", data)
 	}
 }
