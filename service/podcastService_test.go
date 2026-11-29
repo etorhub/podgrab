@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akhilrex/podgrab/db"
-	"github.com/akhilrex/podgrab/model"
+	"github.com/etorhub/podgrab/db"
+	"github.com/etorhub/podgrab/model"
 )
 
 func TestUnmarshalXMLAcceptsISO88591(t *testing.T) {

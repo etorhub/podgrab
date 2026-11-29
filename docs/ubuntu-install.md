@@ -1,12 +1,12 @@
 #  Building from source / Ubuntu Installation Guide 
 
-Although personally I feel that using the docker container is the best way of using and enjoying something like Podgrab, a lot of people in the community are still not comfortable with using Docker and wanted to host it natively on their Linux servers.
+The Docker image is the simplest way to run Podgrab. This guide is for installing it natively on a Linux server.
 
 This guide has been written with Ubuntu in mind. If you are using any other flavour of Linux and are decently competent with using command line tools, it should be easy to figure out the steps for your specific distro. 
 
 ## Install Go
 
-Podgrab is built using Go which would be needed to compile and build the source code. Podgrab is written with Go 1.15 so any version equal to or above this should be good to Go. 
+Podgrab is built using Go, which is needed to compile the source. This tree uses Go 1.25, as declared in `go.mod`. 
 
 If you already have Go installed on your machine, you can skip to the next step.
 
@@ -23,7 +23,7 @@ Following steps will only work if Go is installed and configured properly.
 ## Clone from Git
 
 ``` bash
-git clone --depth 1 https://github.com/akhilrex/podgrab
+git clone --depth 1 https://github.com/etorhub/podgrab
 ```
 
 ## Build and Copy dependencies
@@ -97,7 +97,7 @@ sudo systemctl stop podgrab.service
 ## Clone from Git
 
 ``` bash
-git clone --depth 1 https://github.com/akhilrex/podgrab
+git clone --depth 1 https://github.com/etorhub/podgrab
 ```
 
 ## Build and Copy dependencies

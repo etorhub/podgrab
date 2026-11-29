@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akhilrex/podgrab/db"
+	"github.com/etorhub/podgrab/db"
 )
 
 const plexRefreshTimeout = 10 * time.Second

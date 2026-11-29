@@ -17,7 +17,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/akhilrex/podgrab/db"
+	"github.com/etorhub/podgrab/db"
 )
 
 func Download(link, episodeTitle, podcastName, podcastID, itemID, prefix string) (string, error) {

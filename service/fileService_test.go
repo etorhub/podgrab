@@ -11,7 +11,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/akhilrex/podgrab/db"
+	"github.com/etorhub/podgrab/db"
 )
 
 func setupServiceTest(t *testing.T) {
