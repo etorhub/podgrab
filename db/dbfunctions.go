@@ -270,6 +270,28 @@ func GetEpisodeNumber(podcastItemId, podcastId string) (int, error) {
 	return sequence, error
 }
 
+// GetPlexTrackNumber numbers a show's episodes so the newest publish date is 1.
+// Plex lists smaller track numbers first, which puts that episode at the top.
+func GetPlexTrackNumber(podcastItemId, podcastId string) (int, error) {
+	var id string
+	var sequence int
+	row := DB.Raw(`;With cte as(
+		SELECT
+			id,
+			ROW_NUMBER() OVER (ORDER BY pub_date DESC, id DESC) as sequence
+		FROM
+			podcast_items
+		WHERE
+			podcast_id=?
+	)
+	select *
+	from cte
+	where id = ?
+	`, podcastId, podcastItemId).Row()
+	err := row.Scan(&id, &sequence)
+	return sequence, err
+}
+
 func ForceSetLastEpisodeDate(podcastId string) {
 	DB.Exec("update podcasts set last_episode = (select max(pi.pub_date) from podcast_items pi where pi.podcast_id = @id) where id = @id", sql.Named("id", podcastId))
 }

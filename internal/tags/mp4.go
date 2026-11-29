@@ -100,7 +100,13 @@ func applyMP4Tags(moov *mp4.MoovBox, episode Episode, path string) error {
 		}
 		replaceItem(ilst, box)
 	}
-	if episode.Date != "" {
+	// cpil is the iTunes compilation flag. Plex files those albums under Various Artists.
+	dropItem(ilst, "cpil")
+	dropItem(ilst, "disk")
+	if episode.ClearDate || episode.Date != "" {
+		dropItem(ilst, atomDay)
+	}
+	if episode.Date != "" && !episode.ClearDate {
 		box, err := itunesItem(atomDay, dataUTF8, []byte(episode.Date))
 		if err != nil {
 			return err
@@ -118,6 +124,9 @@ func applyMP4Tags(moov *mp4.MoovBox, episode Episode, path string) error {
 			return err
 		}
 		replaceItem(ilst, box)
+	}
+	if _, ok := pictureMP4Type(episode.Picture); episode.ClearPicture || ok {
+		dropItem(ilst, atomCover)
 	}
 	if kind, ok := pictureMP4Type(episode.Picture); ok {
 		box, err := itunesItem(atomCover, kind, episode.Picture)
@@ -171,14 +180,19 @@ func ensureIlst(moov *mp4.MoovBox) (*mp4.IlstBox, error) {
 }
 
 func replaceItem(ilst *mp4.IlstBox, item mp4.Box) {
-	next := make([]mp4.Box, 0, len(ilst.Children)+1)
+	dropItem(ilst, item.Type())
+	ilst.Children = append(ilst.Children, item)
+}
+
+func dropItem(ilst *mp4.IlstBox, name string) {
+	next := make([]mp4.Box, 0, len(ilst.Children))
 	for _, child := range ilst.Children {
-		if child.Type() == item.Type() {
+		if child.Type() == name {
 			continue
 		}
 		next = append(next, child)
 	}
-	ilst.Children = append(next, item)
+	ilst.Children = next
 }
 
 // itunesItem is one ilst entry: a four-character atom containing a data atom.
