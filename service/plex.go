@@ -53,8 +53,9 @@ func notifyPlexAfterSavedEpisodes(saved int) {
 		return
 	}
 	req.Header.Set("X-Plex-Token", token)
-	// Keep the token out of the URL even if a caller attached it there.
-	req.URL.RawQuery = ""
+	// force=1 makes Plex reread tags on files it already knows. A plain scan
+	// leaves the old album split in place. The token stays in the header.
+	req.URL.RawQuery = "force=1"
 
 	resp, err := plexHTTPClient.Do(req)
 	if err != nil {

@@ -537,22 +537,51 @@ func episodeDownloadSucceeded(path string, err error) bool {
 // batch job skip every episode.
 var episodeTagMu sync.Mutex
 
+// plexShowName is the single artist and album Plex should use for a podcast.
+// Every episode of a show shares it, so the show is one artist with one album.
+func plexShowName(show *db.Podcast) string {
+	return strings.TrimSpace(show.Title)
+}
+
 // tagSavedEpisode writes Plex tags after the audio file is on disk.
 // A failure is logged and does not change the download result.
 func tagSavedEpisode(item *db.PodcastItem, path string) {
 	episodeTagMu.Lock()
 	defer episodeTagMu.Unlock()
+	writeEpisodeTags(item, path)
+}
+
+// tagDownloadedShow rewrites every downloaded episode of a show.
+// A new episode changes the track numbers of the ones already on disk.
+func tagDownloadedShow(podcastID string) {
+	var items []db.PodcastItem
+	if err := db.GetAllPodcastItemsByPodcastId(podcastID, &items); err != nil {
+		Logger.Errorw("Could not list episodes to tag", "error", err)
+		return
+	}
+	episodeTagMu.Lock()
+	defer episodeTagMu.Unlock()
+	for i := range items {
+		item := &items[i]
+		if item.DownloadStatus != db.Downloaded || strings.TrimSpace(item.DownloadPath) == "" {
+			continue
+		}
+		writeEpisodeTags(item, item.DownloadPath)
+	}
+}
+
+func writeEpisodeTags(item *db.PodcastItem, path string) {
+	name := plexShowName(&item.Podcast)
 	episode := tags.Episode{
-		Title:       item.Title,
-		Album:       item.Podcast.Title,
-		AlbumArtist: item.Podcast.Title,
-		Artist:      item.Podcast.Title,
-		Genre:       "Podcast",
+		Title:        item.Title,
+		Album:        name,
+		AlbumArtist:  name,
+		Artist:       name,
+		Genre:        "Podcast",
+		ClearDate:    true,
+		ClearPicture: true,
 	}
-	if !item.PubDate.IsZero() {
-		episode.Date = item.PubDate.Format("2006-01-02")
-	}
-	seq, err := db.GetEpisodeNumber(item.ID, item.PodcastID)
+	seq, err := db.GetPlexTrackNumber(item.ID, item.PodcastID)
 	if err != nil {
 		Logger.Errorw("Could not number episode: "+item.Title, "error", err)
 	} else {
@@ -592,28 +621,35 @@ func StartRetagDownloadedEpisodes() error {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		go holdJobLock(ctx, cancel, token)
-		retagDownloadedEpisodes(ctx)
+		tagged := retagDownloadedEpisodes(ctx)
+		// Release the lease before Plex. A slow refresh must not block the next download.
+		cancel()
+		db.UnlockToken(downloadMissingEpisodesJob, token)
+		notifyPlexAfterSavedEpisodes(tagged)
 	}()
 	return nil
 }
 
-func retagDownloadedEpisodes(ctx context.Context) {
+func retagDownloadedEpisodes(ctx context.Context) int {
 	items, err := db.GetAllPodcastItemsAlreadyDownloaded()
 	if err != nil {
 		Logger.Errorw("Could not list episodes to tag", "error", err)
-		return
+		return 0
 	}
+	tagged := 0
 	for i := range *items {
 		if ctx.Err() != nil {
 			Logger.Errorw("Stopped tagging because the download lock was lost")
-			return
+			return tagged
 		}
 		item := &(*items)[i]
 		if strings.TrimSpace(item.DownloadPath) == "" {
 			continue
 		}
 		tagSavedEpisode(item, item.DownloadPath)
+		tagged++
 	}
+	return tagged
 }
 
 // holdJobLock refreshes the lease so a long run is not treated as a crashed job.
@@ -690,6 +726,8 @@ func DownloadMissingEpisodes() error {
 	}
 	var saved int32
 	var wg sync.WaitGroup
+	shows := map[string]struct{}{}
+	var showsMu sync.Mutex
 	for index, item := range *data {
 		if ctx.Err() != nil {
 			break
@@ -709,6 +747,9 @@ func DownloadMissingEpisodes() error {
 			if err := SetPodcastItemAsDownloaded(item.ID, url); err != nil {
 				Logger.Errorw("Could not mark episode downloaded: "+item.Title, "error", err)
 			}
+			showsMu.Lock()
+			shows[item.PodcastID] = struct{}{}
+			showsMu.Unlock()
 		}(item, *setting)
 
 		if index%setting.MaxDownloadConcurrency == 0 {
@@ -716,6 +757,9 @@ func DownloadMissingEpisodes() error {
 		}
 	}
 	wg.Wait()
+	for id := range shows {
+		tagDownloadedShow(id)
+	}
 	// The lease stays held until the files are tagged. Release it before the
 	// Plex request so a slow refresh does not block the next download or retag.
 	cancel()
@@ -804,6 +848,7 @@ func DownloadSingleEpisode(podcastItemId string) error {
 	// tagSavedEpisode holds episodeTagMu for the rewrite, so this cannot overlap a retag.
 	tagSavedEpisode(&podcastItem, url)
 	err = SetPodcastItemAsDownloaded(podcastItem.ID, url)
+	tagDownloadedShow(podcastItem.PodcastID)
 
 	if setting.DownloadEpisodeImages {
 		downloadImageLocally(podcastItem.ID)

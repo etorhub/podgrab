@@ -6,9 +6,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/akhilrex/podgrab/db"
 	"go.uber.org/zap"
@@ -207,8 +210,8 @@ func TestPlexRefreshAfterSavedBatch(t *testing.T) {
 	if reqs[0].token != token {
 		t.Fatalf("token header = %q", reqs[0].token)
 	}
-	if reqs[0].query != "" {
-		t.Fatalf("token leaked into query %q", reqs[0].query)
+	if reqs[0].query != "force=1" || strings.Contains(reqs[0].query, token) {
+		t.Fatalf("query = %q", reqs[0].query)
 	}
 	assertLogHidesToken(t, logs, token)
 }
@@ -263,7 +266,34 @@ func TestPlexRefreshAfterSingleEpisode(t *testing.T) {
 		t.Fatalf("status=%d", ok.DownloadStatus)
 	}
 	reqs := recorded.snapshot()
-	if len(reqs) != 1 || reqs[0].path != "/library/sections/4/refresh" || reqs[0].token != token || reqs[0].query != "" {
+	if len(reqs) != 1 || reqs[0].path != "/library/sections/4/refresh" || reqs[0].token != token || reqs[0].query != "force=1" || strings.Contains(reqs[0].query, token) {
+		t.Fatalf("request = %+v", reqs)
+	}
+	assertLogHidesToken(t, logs, token)
+}
+
+func TestPlexRefreshAfterRetag(t *testing.T) {
+	setupServiceTest(t)
+	const token = "retag-plex-token"
+	logs := capturePlexLogs(t)
+	plex, recorded := newPlexServer(t, http.StatusOK)
+	setPlexSettings(t, plex.URL, token, "8")
+
+	path := filepath.Join(t.TempDir(), "episode.mp3")
+	if err := os.WriteFile(path, []byte("audio"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	addEpisode(t, "Retag Show", "Episode", "https://example.com/episode.mp3", db.Downloaded, path)
+	if err := StartRetagDownloadedEpisodes(); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && len(recorded.snapshot()) == 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	reqs := recorded.snapshot()
+	if len(reqs) != 1 || reqs[0].path != "/library/sections/8/refresh" || reqs[0].token != token || reqs[0].query != "force=1" || strings.Contains(reqs[0].query, token) {
 		t.Fatalf("request = %+v", reqs)
 	}
 	assertLogHidesToken(t, logs, token)

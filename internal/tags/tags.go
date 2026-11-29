@@ -12,19 +12,23 @@ import (
 )
 
 // Episode is the tag set written onto one audio file.
-// Album, AlbumArtist, and Artist are the show title.
-// Date is a full date, YYYY-MM-DD. An empty Date leaves the date tag unchanged.
-// Track is the release order within the show, starting at 1. Zero leaves the track tag unchanged.
-// Picture is a JPEG or PNG front cover. A nil Picture leaves embedded art unchanged.
+// Date is a full date, YYYY-MM-DD. An empty Date leaves the date tag unchanged,
+// unless ClearDate is set, which removes the date and year tags.
+// Track is the number Plex sorts by, smallest first. Zero leaves the track tag unchanged.
+// Picture is a JPEG or PNG front cover. A nil Picture leaves embedded art unchanged,
+// unless ClearPicture is set, which removes it.
+// The compilation flag is always removed so Plex does not file the show under Various Artists.
 type Episode struct {
-	Title       string
-	Album       string
-	AlbumArtist string
-	Artist      string
-	Date        string
-	Track       int
-	Genre       string
-	Picture     []byte
+	Title        string
+	Album        string
+	AlbumArtist  string
+	Artist       string
+	Date         string
+	Track        int
+	Genre        string
+	Picture      []byte
+	ClearDate    bool
+	ClearPicture bool
 }
 
 // Write replaces the episode tags in path.
