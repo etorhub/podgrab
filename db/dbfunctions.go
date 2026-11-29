@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/akhilrex/podgrab/model"
+	uuid "github.com/satori/go.uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -254,7 +256,7 @@ func GetEpisodeNumber(podcastItemId, podcastId string) (int, error) {
 	row := DB.Raw(`;With cte as(
 		SELECT 
 			id, 
-			RANK() OVER (ORDER BY pub_date) as sequence 
+			ROW_NUMBER() OVER (ORDER BY pub_date, id) as sequence 
 		FROM 
 			podcast_items
 		WHERE
@@ -337,6 +339,8 @@ func GetLock(name string) *JobLock {
 	return &jobLock
 }
 func Lock(name string, duration int) {
+	jobLockMu.Lock()
+	defer jobLockMu.Unlock()
 	jobLock := GetLock(name)
 	if jobLock == nil {
 		jobLock = &JobLock{
@@ -351,17 +355,139 @@ func Lock(name string, duration int) {
 		DB.Save(&jobLock)
 	}
 }
+
+// jobLockMu serializes lock changes in this process. The database row still
+// carries a token so a finishing run cannot release a lease someone else took.
+var jobLockMu sync.Mutex
+
+// TryLock records the lock when that name is free or its lease has expired.
+// The returned token is the only value that can renew or release this hold.
+func TryLock(name string, duration int) (string, bool, error) {
+	var last error
+	for attempt := 0; attempt < 5; attempt++ {
+		token, ok, err := tryLock(name, duration)
+		if err == nil || !isDatabaseBusy(err) {
+			return token, ok, err
+		}
+		last = err
+		time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
+	}
+	return "", false, last
+}
+
+func tryLock(name string, duration int) (string, bool, error) {
+	jobLockMu.Lock()
+	defer jobLockMu.Unlock()
+
+	token := uuid.NewV4().String()
+	var job JobLock
+	res := DB.Where("name = ?", name).First(&job)
+	switch {
+	case errors.Is(res.Error, gorm.ErrRecordNotFound):
+		job = JobLock{Name: name, Token: token, Duration: duration, Date: time.Now()}
+		if err := DB.Create(&job).Error; err != nil {
+			if isUniqueViolation(err) {
+				return "", false, nil
+			}
+			return "", false, err
+		}
+		return token, true, nil
+	case res.Error != nil:
+		return "", false, res.Error
+	case lockIsCurrent(job):
+		return "", false, nil
+	default:
+		job.Token = token
+		job.Date = time.Now()
+		job.Duration = duration
+		if err := DB.Save(&job).Error; err != nil {
+			return "", false, err
+		}
+		return token, true, nil
+	}
+}
+
+func lockIsCurrent(job JobLock) bool {
+	if job.Date.IsZero() {
+		return false
+	}
+	minutes := job.Duration
+	if minutes <= 0 {
+		minutes = 120
+	}
+	return time.Now().Before(job.Date.Add(time.Minute * time.Duration(minutes)))
+}
+
+// RenewLock extends the lease when token still holds name.
+// A busy database is retried so one locked write does not look like a lost lease.
+func RenewLock(name, token string, duration int) (bool, error) {
+	if token == "" {
+		return false, nil
+	}
+	var last error
+	for attempt := 0; attempt < 5; attempt++ {
+		ok, err := renewLock(name, token, duration)
+		if err == nil || !isDatabaseBusy(err) {
+			return ok, err
+		}
+		last = err
+		time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
+	}
+	return false, last
+}
+
+func renewLock(name, token string, duration int) (bool, error) {
+	jobLockMu.Lock()
+	defer jobLockMu.Unlock()
+	result := DB.Model(&JobLock{}).Where("name = ? AND token = ?", name, token).
+		Updates(map[string]interface{}{
+			"date":     time.Now(),
+			"duration": duration,
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected > 0, nil
+}
+
+func isUniqueViolation(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+}
+
+func isDatabaseBusy(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "database is locked")
+}
+
+// UnlockToken releases the lock only when token still holds it.
+func UnlockToken(name, token string) {
+	if token == "" {
+		return
+	}
+	jobLockMu.Lock()
+	defer jobLockMu.Unlock()
+	DB.Model(&JobLock{}).Where("name = ? AND token = ?", name, token).
+		Updates(map[string]interface{}{
+			"date":     time.Time{},
+			"duration": 0,
+			"token":    "",
+		})
+}
 func Unlock(name string) {
+	jobLockMu.Lock()
+	defer jobLockMu.Unlock()
 	jobLock := GetLock(name)
-	if jobLock == nil {
+	if jobLock == nil || jobLock.ID == "" || jobLock.Token != "" {
 		return
 	}
 	jobLock.Duration = 0
 	jobLock.Date = time.Time{}
+	jobLock.Token = ""
 	DB.Save(&jobLock)
 }
 
 func UnlockMissedJobs() {
+	jobLockMu.Lock()
+	defer jobLockMu.Unlock()
 	var jobLocks []JobLock
 
 	result := DB.Find(&jobLocks)
@@ -369,16 +495,21 @@ func UnlockMissedJobs() {
 		return
 	}
 	for _, job := range jobLocks {
-		if (job.Date == time.Time{}) {
+		if job.Date.IsZero() || lockIsCurrent(job) {
 			continue
 		}
-		var duration time.Duration
-		duration = time.Duration(job.Duration)
-		d := job.Date.Add(time.Minute * duration)
-		if d.Before(time.Now()) {
-			fmt.Println(job.Name + " is unlocked")
-			Unlock(job.Name)
+		var current JobLock
+		if err := DB.First(&current, "id = ?", job.ID).Error; err != nil {
+			continue
 		}
+		if lockIsCurrent(current) {
+			continue
+		}
+		current.Date = time.Time{}
+		current.Duration = 0
+		current.Token = ""
+		DB.Save(&current)
+		fmt.Println(current.Name + " is unlocked")
 	}
 }
 
