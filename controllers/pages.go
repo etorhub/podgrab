@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akhilrex/podgrab/db"
-	"github.com/akhilrex/podgrab/model"
-	"github.com/akhilrex/podgrab/service"
+	"github.com/etorhub/podgrab/db"
+	"github.com/etorhub/podgrab/model"
+	"github.com/etorhub/podgrab/service"
 	"github.com/gin-gonic/gin"
 )
 

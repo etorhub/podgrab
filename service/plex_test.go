@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/akhilrex/podgrab/db"
+	"github.com/etorhub/podgrab/db"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"

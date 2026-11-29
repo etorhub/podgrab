@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/akhilrex/podgrab/model"
+	"github.com/etorhub/podgrab/model"
 	uuid "github.com/satori/go.uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"

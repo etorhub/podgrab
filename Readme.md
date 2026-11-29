@@ -1,36 +1,31 @@
-
 [![Contributors][contributors-shield]][contributors-url]
 [![Forks][forks-shield]][forks-url]
 [![Stargazers][stars-shield]][stars-url]
 [![Issues][issues-shield]][issues-url]
-[![MIT License][license-shield]][license-url]
-[![LinkedIn][linkedin-shield]][linkedin-url]
+[![GPL-3.0 License][license-shield]][license-url]
 
 <!-- PROJECT LOGO -->
 <br />
 <p align="center">
-  <!-- <a href="https://github.com/akhilrex/podgrab">
-    <img src="images/logo.png" alt="Logo" width="80" height="80">
-  </a> -->
 
   <h1 align="center" style="margin-bottom:0px">Podgrab</h1>
-  <p align="center">Current Version -2022.07.07</p>
+  <p align="center">Maintained fork of <a href="https://github.com/akhilrex/podgrab">akhilrex/podgrab</a></p>
 
   <p align="center">
     A self-hosted podcast manager to download episodes as soon as they become live
     <br />
-    <a href="https://github.com/akhilrex/podgrab"><strong>Explore the docs »</strong></a>
+    <a href="https://github.com/etorhub/podgrab"><strong>Explore the docs »</strong></a>
     <br />
     <br />
-    <!-- <a href="https://github.com/akhilrex/podgrab">View Demo</a>
-    · -->
-    <a href="https://github.com/akhilrex/podgrab/issues">Report Bug</a>
+    <a href="https://github.com/etorhub/podgrab/issues">Report Bug</a>
     ·
-    <a href="https://github.com/akhilrex/podgrab/issues">Request Feature</a>
+    <a href="https://github.com/etorhub/podgrab/issues">Request Feature</a>
         ·
     <a href="Screenshots.md">Screenshots</a>
   </p>
 </p>
+
+
 
 <!-- TABLE OF CONTENTS -->
 
@@ -45,21 +40,23 @@
 - [Roadmap](#roadmap)
 - [Contact](#contact)
 
+
+
 <!-- ABOUT THE PROJECT -->
 
 ## About The Project
 
-Podgrab is a is a self-hosted podcast manager which automatically downloads latest podcast episodes. It is a light-weight application built using GO.
+Podgrab is a self-hosted podcast manager which automatically downloads the latest podcast episodes. It is a light-weight application built using Go.
 
-It works best if you already know which podcasts you want to monitor. However there is a podcast search system powered by iTunes built into Podgrab
+This repository is a modified version of [akhilrex/podgrab](https://github.com/akhilrex/podgrab), maintained at [etorhub/podgrab](https://github.com/etorhub/podgrab). It is developed here on its own, and is not intended to be merged back upstream. The modification notice is in [NOTICE](NOTICE).
 
-*Developers Note: This project is under active development which means I release new updates very frequently. It is recommended that you use something like [watchtower](https://github.com/containrrr/watchtower) which will automatically update your containers whenever I release a new version or periodically rebuild the container with the latest image manually.*
+It works best if you already know which podcasts you want to monitor. There is also a podcast search powered by iTunes.
 
-__Also check out my other self-hosted, open-source solution - [Hammond](https://github.com/akhilrex/hammond) - Vehicle and Expense management system.__
+Images are published as `ghcr.io/etorhub/podgrab`. The `latest` tag tracks the default branch, and each build is also tagged with its commit SHA. This fork does not use the upstream date version (`2022.07.07`).
 
 ### Motivation
 
-Podgrab started as a tool that I initially built to solve a specific problem I had. During the COVID pandemic times I started going for a run. I do not prefer taking my phone along so I would add podcast episodes to my smart watch which could be connected with my bluetooth earphones. Most podcasting apps do not expose the mp3 files directly which is why I decided to build this quick tool for myself. Once it reached a stage where my requirements were fulfilled I decided to make it a little pretty and share it with everyone else.
+Akhil Gupta originally built Podgrab for himself. During the COVID pandemic he started running without his phone, and wanted podcast episodes on a smart watch with bluetooth earphones. Most podcast apps do not expose the mp3 files, so he built a small tool and then shared it.
 
 ![Product Name Screen Shot][product-screenshot]
 [More Screenshots](Screenshots.md)
@@ -131,7 +128,7 @@ services:
 ```
 ### Build from Source / Ubuntu Installation
 
-Although personally I feel that using the docker container is the best way of using and enjoying something like Podgrab, a lot of people in the community are still not comfortable with using Docker and wanted to host it natively on their Linux servers. Follow the link below to get a guide on how to build Podgrab from source.
+The Docker image is the simplest way to run Podgrab. A native build is documented below for people who prefer not to use Docker.
 
 [Build from source / Ubuntu Guide](docs/ubuntu-install.md)
 ### Environment Variables
@@ -151,6 +148,8 @@ Although personally I feel that using the docker container is the best way of us
 
 Distributed under the GPL-3.0 License. See `LICENSE` for more information.
 
+This program is a modified version of Podgrab. The modifications are maintained at https://github.com/etorhub/podgrab (2026). The original project is https://github.com/akhilrex/podgrab, written by Akhil Gupta. See `NOTICE`.
+
 ## Roadmap
 
 - [x] Basic Authentication
@@ -169,29 +168,26 @@ Distributed under the GPL-3.0 License. See `LICENSE` for more information.
 
 
 
+
 <!-- CONTACT -->
 
 ## Contact
 
-Akhil Gupta - [@akhilrex](https://twitter.com/akhilrex)
+Etor — [github.com/etorhub/podgrab](https://github.com/etorhub/podgrab)
 
-Project Link: [https://github.com/akhilrex/podgrab](https://github.com/akhilrex/podgrab)
-
-<a href="https://www.buymeacoffee.com/akhilrex" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
+Original project by Akhil Gupta: [github.com/akhilrex/podgrab](https://github.com/akhilrex/podgrab)
 
 <!-- MARKDOWN LINKS & IMAGES -->
 <!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
 
-[contributors-shield]: https://img.shields.io/github/contributors/akhilrex/podgrab.svg?style=flat-square
-[contributors-url]: https://github.com/akhilrex/podgrab/graphs/contributors
-[forks-shield]: https://img.shields.io/github/forks/akhilrex/podgrab.svg?style=flat-square
-[forks-url]: https://github.com/akhilrex/podgrab/network/members
-[stars-shield]: https://img.shields.io/github/stars/akhilrex/podgrab.svg?style=flat-square
-[stars-url]: https://github.com/akhilrex/podgrab/stargazers
-[issues-shield]: https://img.shields.io/github/issues/akhilrex/podgrab.svg?style=flat-square
-[issues-url]: https://github.com/akhilrex/podgrab/issues
-[license-shield]: https://img.shields.io/github/license/akhilrex/podgrab.svg?style=flat-square
-[license-url]: https://github.com/akhilrex/podgrab/blob/master/LICENSE.txt
-[linkedin-shield]: https://img.shields.io/badge/-LinkedIn-black.svg?style=flat-square&logo=linkedin&colorB=555
-[linkedin-url]: https://linkedin.com/in/akhilrex
+[contributors-shield]: https://img.shields.io/github/contributors/etorhub/podgrab?style=flat-square
+[contributors-url]: https://github.com/etorhub/podgrab/graphs/contributors
+[forks-shield]: https://img.shields.io/github/forks/etorhub/podgrab?style=flat-square
+[forks-url]: https://github.com/etorhub/podgrab/network/members
+[stars-shield]: https://img.shields.io/github/stars/etorhub/podgrab?style=flat-square
+[stars-url]: https://github.com/etorhub/podgrab/stargazers
+[issues-shield]: https://img.shields.io/github/issues/etorhub/podgrab?style=flat-square
+[issues-url]: https://github.com/etorhub/podgrab/issues
+[license-shield]: https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square
+[license-url]: https://github.com/etorhub/podgrab/blob/master/LICENSE
 [product-screenshot]: images/screenshot.jpg

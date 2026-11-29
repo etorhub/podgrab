@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akhilrex/podgrab/db"
+	"github.com/etorhub/podgrab/db"
 )
 
 // useTempSettings points CONFIG and DATA at a temporary library and opens sqlite.

@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"github.com/TheHippo/podcastindex"
-	"github.com/akhilrex/podgrab/db"
-	"github.com/akhilrex/podgrab/internal/tags"
-	"github.com/akhilrex/podgrab/model"
+	"github.com/etorhub/podgrab/db"
+	"github.com/etorhub/podgrab/internal/tags"
+	"github.com/etorhub/podgrab/model"
 	"github.com/antchfx/xmlquery"
 	strip "github.com/grokify/html-strip-tags-go"
 	"go.uber.org/zap"

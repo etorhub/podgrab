@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/akhilrex/podgrab/internal/sanitize"
+	"github.com/etorhub/podgrab/internal/sanitize"
 	stringy "github.com/gobeam/stringy"
 )
 
