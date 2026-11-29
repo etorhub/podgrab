@@ -22,19 +22,27 @@ func writeMP3(path string, episode Episode) error {
 	tag.DeleteFrames("TPE2")
 	tag.AddTextFrame("TPE2", tag.DefaultEncoding(), episode.AlbumArtist)
 	tag.SetGenre(episode.Genre)
-	if episode.Date != "" {
-		// A previous TYER is often the show's start year. Drop it so the episode date is the only one.
+	// A compilation flag makes Plex list the album under Various Artists.
+	tag.DeleteFrames("TCMP")
+	tag.DeleteFrames("TPOS")
+	if episode.ClearDate || episode.Date != "" {
+		// A different year on each episode makes Plex open a separate album per episode.
+		tag.DeleteFrames("TDRC")
 		tag.DeleteFrames("TYER")
 		tag.DeleteFrames("TDAT")
 		tag.DeleteFrames("TIME")
+	}
+	if episode.Date != "" && !episode.ClearDate {
 		tag.SetYear(episode.Date)
 	}
 	if episode.Track > 0 {
 		tag.DeleteFrames("TRCK")
 		tag.AddTextFrame("TRCK", tag.DefaultEncoding(), strconv.Itoa(episode.Track))
 	}
-	if mime, ok := pictureMIME(episode.Picture); ok {
+	if _, ok := pictureMIME(episode.Picture); episode.ClearPicture || ok {
 		tag.DeleteFrames(tag.CommonID("Attached picture"))
+	}
+	if mime, ok := pictureMIME(episode.Picture); ok {
 		tag.AddAttachedPicture(id3v2.PictureFrame{
 			Encoding:    id3v2.EncodingUTF8,
 			MimeType:    mime,

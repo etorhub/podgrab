@@ -132,6 +132,17 @@ func TestEpisodeNumbersStayUniqueWhenDatesMatch(t *testing.T) {
 	if firstNumber == secondNumber || firstNumber < 1 || secondNumber < 1 {
 		t.Fatalf("numbers = %d and %d", firstNumber, secondNumber)
 	}
+	latest, err := GetPlexTrackNumber(second.ID, podcast.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	earliest, err := GetPlexTrackNumber(first.ID, podcast.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if earliest != 3-firstNumber || latest != 3-secondNumber {
+		t.Fatalf("plex tracks latest=%d earliest=%d numbers=%d %d", latest, earliest, firstNumber, secondNumber)
+	}
 }
 
 func setupDBTest(t *testing.T) {

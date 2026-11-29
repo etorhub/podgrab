@@ -221,6 +221,53 @@ type readTag struct {
 	year        string
 }
 
+func TestWriteClearsCompilationYearAndPicture(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "episode.mp3")
+	if err := os.WriteFile(path, []byte("audio-bytes"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cover := tinyJPEG(t)
+	tag, err := id3v2.Open(path, id3v2.Options{Parse: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag.SetVersion(3)
+	tag.SetYear("1999")
+	tag.AddTextFrame("TCMP", tag.DefaultEncoding(), "1")
+	tag.AddAttachedPicture(id3v2.PictureFrame{
+		Encoding:    id3v2.EncodingUTF8,
+		MimeType:    "image/jpeg",
+		PictureType: id3v2.PTFrontCover,
+		Picture:     cover,
+	})
+	if err := tag.Save(); err != nil {
+		t.Fatal(err)
+	}
+	tag.Close()
+
+	episode := showEpisode("Title", "", 1, nil)
+	episode.ClearDate = true
+	episode.ClearPicture = true
+	if err := tags.Write(path, episode); err != nil {
+		t.Fatal(err)
+	}
+	got := readMP3(t, path)
+	if got.date != "" || got.year != "" || len(got.picture) != 0 {
+		t.Fatalf("date=%q year=%q picture=%d", got.date, got.year, len(got.picture))
+	}
+	if got.album != "The Show" || got.artist != "The Show" || got.title != "Title" {
+		t.Fatalf("identity = %+v", got)
+	}
+	opened, err := id3v2.Open(path, id3v2.Options{Parse: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	if frames := opened.GetFrames("TCMP"); len(frames) != 0 {
+		t.Fatalf("compilation frames = %d", len(frames))
+	}
+}
+
 func showEpisode(title, date string, track int, picture []byte) tags.Episode {
 	return tags.Episode{
 		Title:       title,

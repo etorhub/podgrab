@@ -56,10 +56,10 @@ func TestDownloadTagsEpisodesAsOneShow(t *testing.T) {
 	if second.album != first.album || second.albumArtist != first.albumArtist || second.artist != first.artist {
 		t.Fatalf("second identity = %+v", second)
 	}
-	if first.title != "Real title" || first.date != "2020-01-02" || first.track != "1" {
+	if first.title != "Real title" || first.date != "" || first.track != "2" {
 		t.Fatalf("older = %+v", first)
 	}
-	if second.title != "Later title" || second.date != "2024-03-15" || second.track != "2" {
+	if second.title != "Later title" || second.date != "" || second.track != "1" {
 		t.Fatalf("newer = %+v", second)
 	}
 	if first.genre != "Podcast" || second.genre != "Podcast" {
@@ -97,7 +97,7 @@ func TestDownloadSingleEpisodeTagsWithoutCover(t *testing.T) {
 	if got.title != "Solo title" || got.album != "Solo Show" || got.artist != "Solo Show" || got.albumArtist != "Solo Show" {
 		t.Fatalf("tag = %+v", got)
 	}
-	if got.date != "2021-06-01" || got.track != "1" || got.genre != "Podcast" {
+	if got.date != "" || got.track != "1" || got.genre != "Podcast" {
 		t.Fatalf("tag = %+v", got)
 	}
 	if got.picture != nil {
@@ -172,7 +172,7 @@ func TestRetagDownloadedEpisodesDoesNotDownload(t *testing.T) {
 	if got.title != "Real title" || got.album != "The Show" || got.artist != "The Show" || got.albumArtist != "The Show" {
 		t.Fatalf("tag = %+v", got)
 	}
-	if got.date != "2024-03-15" || got.genre != "Podcast" {
+	if got.date != "" || got.genre != "Podcast" {
 		t.Fatalf("tag = %+v", got)
 	}
 	bad = mustItem(t, bad.ID)
@@ -214,6 +214,53 @@ func TestStartRetagRespectsDownloadLock(t *testing.T) {
 	}
 	if got := readEpisodeTag(t, path); got.title != "" {
 		t.Fatalf("title = %q", got.title)
+	}
+}
+
+func TestPlexShowIsOneArtist(t *testing.T) {
+	if got := plexShowName(&db.Podcast{Title: " La Ruina ", Author: "Various Artists"}); got != "La Ruina" {
+		t.Fatalf("name = %q", got)
+	}
+}
+
+func TestNewerEpisodeSortsFirst(t *testing.T) {
+	setupServiceTest(t)
+	const audio = "episode-audio"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.Write([]byte(audio))
+	}))
+	t.Cleanup(srv.Close)
+
+	podcast := db.Podcast{Title: "The Show", Author: "Ada", URL: "https://example.com/show"}
+	if err := db.CreatePodcast(&podcast); err != nil {
+		t.Fatal(err)
+	}
+	older := addShowEpisode(t, podcast.ID, "Older", srv.URL+"/older.mp3", time.Date(2020, 1, 2, 15, 0, 0, 0, time.UTC))
+	if err := DownloadSingleEpisode(older.ID); err != nil {
+		t.Fatal(err)
+	}
+	older = mustItem(t, older.ID)
+	if got := readEpisodeTag(t, older.DownloadPath); got.track != "1" || got.artist != "The Show" || got.album != "The Show" {
+		t.Fatalf("first download = %+v", got)
+	}
+
+	newer := addShowEpisode(t, podcast.ID, "Newer", srv.URL+"/newer.mp3", time.Date(2024, 3, 15, 15, 0, 0, 0, time.UTC))
+	if err := DownloadSingleEpisode(newer.ID); err != nil {
+		t.Fatal(err)
+	}
+	older = mustItem(t, older.ID)
+	newer = mustItem(t, newer.ID)
+	oldTag := readEpisodeTag(t, older.DownloadPath)
+	newTag := readEpisodeTag(t, newer.DownloadPath)
+	if oldTag.track != "2" || newTag.track != "1" {
+		t.Fatalf("older track=%s newer track=%s", oldTag.track, newTag.track)
+	}
+	if oldTag.date != "" || newTag.date != "" {
+		t.Fatalf("dates %q %q", oldTag.date, newTag.date)
+	}
+	if oldTag.title != "Older" || newTag.title != "Newer" || oldTag.artist != "The Show" || newTag.album != "The Show" {
+		t.Fatalf("older=%+v newer=%+v", oldTag, newTag)
 	}
 }
 
