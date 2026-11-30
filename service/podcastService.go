@@ -6,7 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,10 +17,10 @@ import (
 	"time"
 
 	"github.com/TheHippo/podcastindex"
+	"github.com/antchfx/xmlquery"
 	"github.com/etorhub/podgrab/db"
 	"github.com/etorhub/podgrab/internal/tags"
 	"github.com/etorhub/podgrab/model"
-	"github.com/antchfx/xmlquery"
 	strip "github.com/grokify/html-strip-tags-go"
 	"go.uber.org/zap"
 	"golang.org/x/net/html/charset"
@@ -1019,7 +1019,7 @@ func makeQuery(url string) ([]byte, error) {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, fmt.Errorf("feed request failed: %s", resp.Status)
 	}
-	body, err := ioutil.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
 	}
