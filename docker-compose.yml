@@ -5,6 +5,9 @@ services:
     container_name: podgrab
     environment:
       - CHECK_FREQUENCY=240
+      # Optional user and group for new files. Set both, or leave both unset.
+      # - PUID=1000
+      # - PGID=1000
     volumes:
       - /path/to/config:/config
       - /path/to/data:/assets

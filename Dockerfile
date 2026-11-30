@@ -22,8 +22,9 @@ LABEL org.opencontainers.image.source="https://github.com/etorhub/podgrab"
 
 ENV CONFIG=/config
 ENV DATA=/assets
-ENV UID=998
-ENV PID=100
+# Optional. Pass PUID and PGID at runtime to own new files under /config and
+# /assets (docker run -e PUID=1000 -e PGID=1000). Both values must be integers.
+# The process keeps running as root.
 ENV GIN_MODE=release
 VOLUME ["/config", "/assets"]
 RUN apk update && apk add ca-certificates && rm -rf /var/cache/apk/*
