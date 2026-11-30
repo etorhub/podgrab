@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/etorhub/podgrab/db"
 	"github.com/bogem/id3v2/v2"
+	"github.com/etorhub/podgrab/db"
 )
 
 func TestDownloadTagsEpisodesAsOneShow(t *testing.T) {

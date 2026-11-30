@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"github.com/Eyevinn/mp4ff/mp4"
-	"github.com/etorhub/podgrab/internal/tags"
 	"github.com/bogem/id3v2/v2"
+	"github.com/etorhub/podgrab/internal/tags"
 )
 
 func TestWriteMP3Tags(t *testing.T) {

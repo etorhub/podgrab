@@ -36,6 +36,7 @@
   - [Built With](#built-with)
   - [Features](#features)
 - [Installation](#installation)
+- [Checks](#checks)
 - [License](#license)
 - [Roadmap](#roadmap)
 - [Contact](#contact)
@@ -143,6 +144,18 @@ The Docker image is the simplest way to run Podgrab. A native build is documente
 
 - Enable *websocket support* if running behind a reverse proxy. This is needed for the "Add to playlist" functionality.
 - Go through the settings page once and change relevant settings before adding podcasts.
+
+## Checks
+
+Formatting and tests run locally through [lefthook](https://github.com/evilmartians/lefthook) and in GitHub Actions. Install the pinned tools once, then install the git hooks:
+
+```sh
+go install github.com/evilmartians/lefthook/v2@v2.2.4
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+lefthook install
+```
+
+`git commit` formats staged Go files. `git push` runs `make check` (format, vet, lint, test, and build), which is the same suite CI runs on pull requests and pushes.
 
 ## License
 

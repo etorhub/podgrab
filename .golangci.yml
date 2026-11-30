@@ -1,0 +1,9 @@
+version: "2"
+
+# govet is clean. errcheck (50), ineffassign (1), staticcheck (21), and
+# unused (1) still fail on this tree under golangci-lint 2.15.0, so they
+# stay off until those counts are zero. gofmt runs from the Makefile.
+linters:
+  default: none
+  enable:
+    - govet
