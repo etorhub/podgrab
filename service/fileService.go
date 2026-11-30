@@ -84,7 +84,11 @@ func CreateNfoFile(podcast *db.Podcast) error {
 		return err
 	}
 	toPersist := xml.Header + string(out)
-	return os.WriteFile(finalPath, []byte(toPersist), 0644)
+	if err := os.WriteFile(finalPath, []byte(toPersist), 0644); err != nil {
+		return err
+	}
+	changeOwnership(finalPath)
+	return nil
 }
 
 func DownloadPodcastCoverImage(link, podcastName, podcastID string) (string, error) {
@@ -209,16 +213,38 @@ func rejectedTextContent(contentType string) bool {
 	}
 	return mediaType == "text/html" || mediaType == "text/plain"
 }
-func changeOwnership(path string) {
-	uid, err1 := strconv.Atoi(os.Getenv("PUID"))
-	gid, err2 := strconv.Atoi(os.Getenv("PGID"))
-	fmt.Println(path)
-	if err1 == nil && err2 == nil {
-		fmt.Println(path + " : Attempting change")
-		os.Chown(path, uid, gid)
-	}
 
+// chownPath applies a user and group to a path. Tests replace it so ownership
+// can be asserted without permission to call os.Chown.
+var chownPath = os.Chown
+
+// getenv reads one environment variable. Tests replace it to record the names
+// the ownership helper actually reads.
+var getenv = os.Getenv
+
+// changeOwnership gives path to the PUID and PGID pair when both are integers.
+// An unset or incomplete pair leaves the file owned by the process. A failed
+// chown is logged and does not fail the caller.
+func changeOwnership(path string) {
+	uid, gid, ok := configuredOwner()
+	if !ok {
+		return
+	}
+	if err := chownPath(path, uid, gid); err != nil {
+		Logger.Errorw("Could not change ownership of " + path + ": " + err.Error())
+	}
 }
+
+// configuredOwner reads PUID and PGID. Both must parse as integers.
+func configuredOwner() (int, int, bool) {
+	uid, errUID := strconv.Atoi(getenv("PUID"))
+	gid, errGID := strconv.Atoi(getenv("PGID"))
+	if errUID != nil || errGID != nil {
+		return 0, 0, false
+	}
+	return uid, gid, true
+}
+
 func DeleteFile(filePath string) error {
 	if _, err := os.Stat(filePath); os.IsNotExist(err) {
 		return err
@@ -302,6 +328,7 @@ func CreateBackup() (string, error) {
 		return "", errors.New(fmt.Sprintf("Could not create tarball file '%s', got error '%s'", tarballFilePath, err.Error()))
 	}
 	defer file.Close()
+	defer changeOwnership(tarballFilePath)
 
 	dbPath := path.Join(configPath, "podgrab.db")
 	_, err = os.Stat(dbPath)
