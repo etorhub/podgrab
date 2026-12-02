@@ -105,6 +105,40 @@ func showDirectoryName(title, podcastID string) string {
 	return truncateRunes(name, maxComponentBytes)
 }
 
+// showIDSuffix is the stable discriminator appended when two shows would
+// otherwise share a directory. It is the first eight characters of the podcast id.
+func showIDSuffix(podcastID string) string {
+	if podcastID == "" {
+		return ""
+	}
+	suffix := podcastID
+	if len(suffix) > 8 {
+		suffix = suffix[:8]
+	}
+	suffix = sanitizeComponent(suffix)
+	if !usableComponent(suffix) {
+		return ""
+	}
+	return suffix
+}
+
+// suffixedShowDirectory is plain plus the podcast id suffix, still one component.
+func suffixedShowDirectory(plain, podcastID string) string {
+	suffix := showIDSuffix(podcastID)
+	if suffix == "" || plain == "" {
+		return plain
+	}
+	tail := "-" + suffix
+	if len(plain)+len(tail) <= maxComponentBytes {
+		return plain + tail
+	}
+	head := truncateRunes(plain, maxComponentBytes-len(tail))
+	if head == "" {
+		return truncateRunes(suffix, maxComponentBytes)
+	}
+	return head + tail
+}
+
 // episodeStem is the kebab-cased file stem. Show directories are not kebab-cased.
 // A stem that sanitizes away uses the podcast item id.
 func episodeStem(title, itemID string) string {
