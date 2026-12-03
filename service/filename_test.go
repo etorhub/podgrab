@@ -150,6 +150,20 @@ func TestComponentStaysWithin255Bytes(t *testing.T) {
 	}
 }
 
+func TestSuffixedShowDirectoryFits(t *testing.T) {
+	id := "abcdef01-1234-5678-9abc-def012345678"
+	if got := suffixedShowDirectory("Quietly Yours", id); got != "Quietly Yours-abcdef01" {
+		t.Fatalf("directory = %q", got)
+	}
+
+	long := strings.Repeat("日", 100)
+	plain := showDirectoryName(long, "pod")
+	got := suffixedShowDirectory(plain, id)
+	if len(got) > maxComponentBytes || !utf8.ValidString(got) || !strings.HasSuffix(got, "-abcdef01") {
+		t.Fatalf("directory = %q len=%d", got, len(got))
+	}
+}
+
 func TestUniqueLongNameOmitsHash(t *testing.T) {
 	title := strings.Repeat("b", 300)
 	plain := plainEpisodeFileName(title, "item", "", ".mp3")

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/etorhub/podgrab/db"
@@ -422,13 +423,146 @@ func mkdirComponent(name, parent string) string {
 }
 
 func createDataFolderIfNotExists(title, podcastID string) string {
-	return mkdirComponent(showDirectoryName(title, podcastID), os.Getenv("DATA"))
+	return mkdirComponent(resolvedShowDirectory(title, podcastID), os.Getenv("DATA"))
 }
 
-// podcastDirectory is the show folder downloads use: DATA plus one sanitized component.
+// podcastDirectory is the show folder downloads, covers, album notes, and
+// deletion use: DATA plus one resolved component.
 func podcastDirectory(title, podcastID string) string {
-	return path.Join(os.Getenv("DATA"), showDirectoryName(title, podcastID))
+	return path.Join(os.Getenv("DATA"), resolvedShowDirectory(title, podcastID))
 }
+
+// resolvedShowDirectory keeps the sanitized title for the show that already
+// owns it. A later show with the same sanitized name gets a short suffix from
+// its id, so the two do not share folder.jpg or episode files.
+//
+// A show whose episode files are already in the plain directory stays there.
+// That includes a library that already stored two shows in one folder. Nothing
+// is moved. The suffix directory, once created, is kept across restarts.
+func resolvedShowDirectory(title, podcastID string) string {
+	plain := showDirectoryName(title, podcastID)
+	if podcastID == "" || db.DB == nil {
+		return plain
+	}
+	suffix := suffixedShowDirectory(plain, podcastID)
+	// Files already stored under the plain name stay there, including a library
+	// that shared one directory. A dedicated suffix directory wins only when
+	// this show has nothing in the plain directory.
+	stored, err := podcastStoredInDirectory(podcastID, plain)
+	if err == nil && stored {
+		return plain
+	}
+	if suffix != plain && showDirectoryExists(suffix) {
+		return suffix
+	}
+	if err != nil {
+		Logger.Errorw("show directory lookup failed", err)
+		return plain
+	}
+	taken, err := plainShowNameTaken(podcastID, plain)
+	if err != nil {
+		Logger.Errorw("show directory lookup failed", err)
+		return plain
+	}
+	if taken {
+		return suffix
+	}
+	return plain
+}
+
+func showDirectoryExists(name string) bool {
+	data := os.Getenv("DATA")
+	if data == "" || name == "" {
+		return false
+	}
+	info, err := os.Stat(path.Join(data, name))
+	return err == nil && info.IsDir()
+}
+
+func podcastStoredInDirectory(podcastID, dirName string) (bool, error) {
+	data := os.Getenv("DATA")
+	if data == "" || podcastID == "" || dirName == "" {
+		return false, nil
+	}
+	var items []db.PodcastItem
+	if err := db.GetAllPodcastItemsByPodcastId(podcastID, &items); err != nil {
+		return false, err
+	}
+	root := path.Join(data, dirName)
+	for i := range items {
+		if pathInDirectory(items[i].DownloadPath, root) || pathInDirectory(items[i].LocalImage, root) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// plainShowNameTaken reports whether a different podcast already uses the
+// sanitized directory. A podcast that has its own suffix directory does not
+// hold the plain name, unless its files are already stored there.
+func plainShowNameTaken(podcastID, plain string) (bool, error) {
+	var podcasts []db.Podcast
+	if err := db.GetAllPodcasts(&podcasts, "created_at"); err != nil {
+		return false, err
+	}
+	var self *db.Podcast
+	for i := range podcasts {
+		if podcasts[i].ID == podcastID {
+			self = &podcasts[i]
+			break
+		}
+	}
+	for i := range podcasts {
+		other := &podcasts[i]
+		if other.ID == podcastID {
+			continue
+		}
+		if showDirectoryName(other.Title, other.ID) != plain {
+			continue
+		}
+		stored, err := podcastStoredInDirectory(other.ID, plain)
+		if err != nil {
+			return false, err
+		}
+		if stored {
+			return true, nil
+		}
+		// An empty suffix means there is no separate directory to recognize.
+		otherDir := suffixedShowDirectory(plain, other.ID)
+		if otherDir != plain && showDirectoryExists(otherDir) {
+			continue
+		}
+		if self == nil || showClaimsPlainName(other, self) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// showClaimsPlainName is true when other was added before self, so other keeps
+// the unsuffixed directory. Equal timestamps use the id so the choice stays put.
+func showClaimsPlainName(other, self *db.Podcast) bool {
+	if other.CreatedAt.Before(self.CreatedAt) {
+		return true
+	}
+	if other.CreatedAt.After(self.CreatedAt) {
+		return false
+	}
+	return other.ID < self.ID
+}
+
+func pathInDirectory(filePath, dir string) bool {
+	if filePath == "" || dir == "" {
+		return false
+	}
+	filePath = path.Clean(filePath)
+	dir = path.Clean(dir)
+	if filePath == dir {
+		return true
+	}
+	return strings.HasPrefix(filePath, dir+"/")
+}
+
 func createConfigFolderIfNotExists(folder string) string {
 	dataPath := os.Getenv("CONFIG")
 	return createFolder(folder, dataPath)
