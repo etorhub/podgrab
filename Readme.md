@@ -116,6 +116,9 @@ services:
     environment:
       - CHECK_FREQUENCY=240
      # - PASSWORD=password     ## Uncomment to enable basic authentication, username = podgrab
+      # Optional user and group for new files. Set both, or leave both unset.
+      # - PUID=1000
+      # - PGID=1000
     volumes:
       - /path/to/config:/config
       - /path/to/data:/assets
@@ -138,7 +141,9 @@ The Docker image is the simplest way to run Podgrab. A native build is documente
 | --------------- | ----------------------------------------------------------------------- | ------- |
 | CHECK_FREQUENCY | How frequently to check for new episodes and missing files (in minutes) | 30      |
 | PASSWORD        | Set to some non empty value to enable Basic Authentication, username `podgrab`|(empty)|
-| PORT            | Change the internal port of the application. If you change this you might have to change your docker configuration as well | (empty) |  
+| PORT            | Change the internal port of the application. If you change this you might have to change your docker configuration as well | (empty) |
+| PUID            | User id for new files and directories under the data and config paths. Applied when PGID is an integer too. | (empty) |
+| PGID            | Group id for new files and directories under the data and config paths. Applied when PUID is an integer too. | (empty) |
 
 ### Setup
 

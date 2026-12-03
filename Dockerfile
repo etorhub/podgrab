@@ -22,8 +22,11 @@ LABEL org.opencontainers.image.source="https://github.com/etorhub/podgrab"
 
 ENV CONFIG=/config
 ENV DATA=/assets
-ENV UID=998
-ENV PID=100
+# Optional owner for files created under /config and /assets.
+# Both must be integers, otherwise they are ignored. The process keeps running
+# as root. Override at runtime: docker run -e PUID=1000 -e PGID=1000
+ENV PUID=""
+ENV PGID=""
 ENV GIN_MODE=release
 VOLUME ["/config", "/assets"]
 RUN apk update && apk add ca-certificates && rm -rf /var/cache/apk/*
